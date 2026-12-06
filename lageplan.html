@@ -63,7 +63,8 @@
             </div>
 
             <div class="zone-plan">
-              <div class="zone-map" aria-label="Visueller Lageplan des Campingplatzes">
+              <div class="zone-map" data-zone-map data-readonly="true" aria-label="Visueller Lageplan des Campingplatzes">
+                <div class="zone-map-world">
                 <img class="zone-map-photo" src="./assets/image.png" alt="Luftbild des Hiasen Hofs am Thiersee" />
                 <svg class="zone-map-svg" viewBox="0 0 1028 552" preserveAspectRatio="none" aria-hidden="true">
                   <defs>
@@ -102,6 +103,19 @@
                 <span class="zone-landmark" style="left: 54.8%; top: 50.5%;">Hiasen-Hof</span>
                 <span class="zone-landmark" style="left: 42%; top: 48%;">WC / Duschen</span>
                 <span class="zone-map-lake">Thiersee</span>
+                </div>
+
+                <div class="zone-map-toolbar" hidden>
+                  <button type="button" class="zone-map-back" data-zone-back>
+                    <span aria-hidden="true">&larr;</span> Zur&uuml;ck zur &Uuml;bersicht
+                  </button>
+                  <div class="zone-map-toolbar-info">
+                    <strong data-zone-toolbar-title>Zone</strong>
+                    <span class="availability-zone-count" data-zone-toolbar-count></span>
+                  </div>
+                  <button type="button" class="zone-map-any" data-zone-any hidden>Beliebiger Platz hier</button>
+                </div>
+                <p class="zone-map-hint">Zone antippen zum Hineinzoomen</p>
               </div>
 
               <div class="zone-list" role="list" aria-label="Zonen">
