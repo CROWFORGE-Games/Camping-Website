@@ -934,7 +934,7 @@ app.post("/api/public/contact", rateLimit(10), asyncRoute(async (req, res) => {
 
 // ─── Auth-Routen ─────────────────────────────────────────────────────────────
 
-app.post("/api/auth/login", rateLimit(20), async (req, res) => {
+app.post("/api/auth/login", async (req, res) => {
   const { email, password } = req.body || {};
   const login = String(email || "").trim();
   if (!login || !password) {
