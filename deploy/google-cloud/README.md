@@ -8,7 +8,6 @@ Camping-App), Logins in **Firebase Authentication**, Bild-Uploads im Cloud-Stora
 
 - Firestore-Datenbank und Firebase Authentication (E-Mail/Passwort) im Projekt aktiv
 - Admin angelegt (`npm run create-admin` im Repo Camping-App)
-- Daten migriert (siehe `docs/FIRESTORE.md` im Repo Camping-App)
 - `gcloud` mit eigenem Login – es werden keine Service-Account-Keys benötigt
 
 ## Deploy
@@ -30,8 +29,7 @@ Das Skript
 - aktiviert die nötigen APIs,
 - gibt dem Service Account `roles/datastore.user`, `roles/firebaseauth.admin` und
   `roles/storage.objectAdmin` auf den Bucket,
-- deployt ohne Volume-Mount. Alte Variablen (`SESSION_SECRET`, `ADMIN_PASSWORD`, `GOOGLE_APPS_SCRIPT_*`,
-  `DATA_DIR`) werden ignoriert und können nach erfolgreichem Test entfernt werden.
+- deployt ohne Volume-Mount.
 
 Den bisherigen State-Bucket weiterzuverwenden ist gewollt: bereits hochgeladene Bilder liegen dort
 schon unter `uploads/` und bleiben unter denselben URLs erreichbar.
