@@ -134,3 +134,77 @@ test('Komplettbeispiel Familie am See, 7 Nächte', () => {
   // 2×7×11 + 1×7×4,5 + 7×8,5 + 7×3,5 + 7×2 + 7×4 + 10
   assert.equal(r.total, 154 + 31.5 + 59.5 + 24.5 + 14 + 28 + 10);
 });
+
+// ─── Frei einstellbare Regeln (Preis-Editor) ─────────────────────────────────
+const R = (o) => ({ label: o.key, amount: 1, group: 'extra', charge: 'unitNight', when: 'always', ...o });
+const base = [R({ key: 'adult', group: 'person', charge: 'adultNight', amount: 10 })];
+const run = (list, o) => Pricing.calculate({ prices: [...base, ...list], arrival: '2026-06-01', departure: '2026-06-04', adults: 2, ...o });
+
+test('Regel: einmal pro Aufenthalt, pro Person/Nacht, Kinder-Altersgrenzen', () => {
+  const r = run([
+    R({ key: 'endreinigung', charge: 'unitStay', amount: 15 }),
+    R({ key: 'kind', group: 'person', charge: 'childNight', amount: 5, ageFrom: 3, ageTo: 12 }),
+    R({ key: 'dusche', charge: 'personNight', amount: 1 }),
+  ], { children: 3, childrenAge: '2, 8, 13' });
+  assert.equal(amountOf(r, 'endreinigung'), 15);
+  assert.deepEqual(r.persons, { adults: 3, children: 1, freeChildren: 1 });
+  assert.equal(amountOf(r, 'kind'), 15);
+  assert.equal(amountOf(r, 'dusche'), 4 * 3);
+});
+
+test('Regel: Zone, ab/bis Nächte, Zeitraum (auch über Jahreswechsel)', () => {
+  const list = [
+    R({ key: 'w1', zones: ['wiese1'], amount: 3 }),
+    R({ key: 'lang', minNights: 5, charge: 'unitStay', amount: 7 }),
+    R({ key: 'kurz', maxNights: 3, amount: 2 }),
+    R({ key: 'hs', seasonFrom: '06-02', seasonTo: '06-30', amount: 4 }),
+    R({ key: 'winter', seasonFrom: '12-20', seasonTo: '01-10', amount: 5 }),
+  ];
+  let r = run(list, { zone: 'wiese1' });
+  assert.equal(amountOf(r, 'w1'), 9);
+  assert.equal(amountOf(r, 'lang'), 0);
+  assert.equal(amountOf(r, 'kurz'), 6);
+  assert.equal(amountOf(r, 'hs'), 8); // nur 2 von 3 Nächten im Zeitraum
+  assert.equal(amountOf(r, 'winter'), 0);
+  r = run(list, { zone: 'see', arrival: '2026-12-30', departure: '2027-01-05' });
+  assert.equal(amountOf(r, 'w1'), 0);
+  assert.equal(amountOf(r, 'lang'), 7);
+  assert.equal(amountOf(r, 'winter'), 30);
+});
+
+test('Regel: Häkchen max. 1, Menge, inklusive, ausgeblendet, nur Preisliste', () => {
+  const list = [
+    R({ key: 'sauna', when: 'check', amount: 5 }),
+    R({ key: 'rad', when: 'qty', amount: 2 }),
+    R({ key: 'bus', when: 'qty', amount: 10, includes: 'rad' }),
+    R({ key: 'alt', amount: 99, active: false }),
+    R({ key: 'info', when: 'info', amount: 50 }),
+  ];
+  const r = run(list, { extras: { sauna: 3, rad: 3, bus: 1 } });
+  assert.equal(amountOf(r, 'sauna'), 15);
+  assert.equal(amountOf(r, 'rad'), 2 * 2 * 3);
+  assert.equal(amountOf(r, 'alt') + amountOf(r, 'info'), 0);
+});
+
+test('Alte Preis-Dokumente ohne Regel bekommen die bisherige Logik', () => {
+  const n = Pricing.normalizePrice({ key: 'seeWeek', label: 'x', amount: 10, category: 'surcharge', unit: 'flat' });
+  assert.equal(n.charge, 'unitStay'); assert.deepEqual(n.zones, ['see']); assert.equal(n.minNights, 7);
+  assert.equal(Pricing.normalizePrice({ key: 'neu', label: 'Kajak', amount: 5, category: 'pitch', bookingOption: true }).when, 'qty');
+  assert.equal(Pricing.normalizePrice({ key: 'neu2', label: 'Info', amount: 5, category: 'misc' }).when, 'info');
+  // gespeicherte Regel gewinnt über die alte Logik
+  assert.equal(Pricing.normalizePrice({ key: 'umwelt', label: 'U', amount: 2, charge: 'personNight', when: 'always' }).charge, 'personNight');
+});
+
+test('sanitizePrices: Fehler bei fehlender Bezeichnung, Betrag, Nächte, Zeitraum', () => {
+  const { errors, prices: out } = Pricing.sanitizePrices([
+    { key: 'a', label: '', amount: 1 },
+    { key: 'b', label: 'B', amount: -1 },
+    { key: 'c', label: 'C', amount: 1, minNights: 5, maxNights: 2 },
+    { key: 'd', label: 'D', amount: 1, seasonFrom: '07-01' },
+    { key: 'd', label: 'Doppelt', amount: 1 },
+    { key: 'e<x>', label: 'E', amount: 1 },
+  ]);
+  assert.equal(errors.length, 4);
+  assert.deepEqual(out.map((p) => p.key), ['a', 'b', 'c', 'd', 'ex']);
+  assert.match(Pricing.describeRule({ key: 'seeWeek', label: 'x', amount: 10 }), /einmal pro Aufenthalt · nur Seeplatz · ab 7 Nächten/);
+});

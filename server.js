@@ -545,7 +545,8 @@ const formatEuro = (amount) =>
   `€&nbsp;${Number(amount || 0).toLocaleString("de-AT", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
 // Preisliste serverseitig, damit sie sofort (ohne JS) stimmt.
-const renderPriceRows = (prices, lang) => prices
+const renderPriceRows = (prices, lang) => Pricing.normalizePrices(prices)
+  .filter((price) => price.active)
   .map((price) => `
         <div class="pricing-row">
           <span>${escapeHtml(lang === "en" && price.labelEn ? price.labelEn : price.label)}</span>
@@ -1245,59 +1246,7 @@ app.put("/api/admin/settings", requireAuth, asyncRoute(async (req, res) => {
 
 // Diese Preise nutzt der Preisrechner (Website + App) fest – sie dürfen
 // umbenannt und geändert, aber nicht gelöscht werden.
-const REQUIRED_PRICE_KEYS = ["adult", "touristTaxAdult", "child", "seeNight", "seeWeek", "oneNightHighSeason"];
-const PRICE_CATEGORIES = ["person", "pitch", "surcharge", "misc"];
-const PRICE_UNITS = ["night", "flat"];
-
-app.put("/api/admin/prices", requireAuth, asyncRoute(async (req, res) => {
-  const incoming = Array.isArray((req.body || {}).prices) ? req.body.prices : [];
-  // Nicht mitgeschickte Felder (z. B. aus der /admin-Tabelle) vom bestehenden
-  // Preis übernehmen, sonst verschwinden die Fahrzeug-Optionen im Buchungsformular.
-  const existingByKey = new Map((await loadPrices()).map((price) => [price.key, price]));
-  const seen = new Set();
-  const prices = incoming
-    .map((price) => {
-      const key = String(price.key || crypto.randomUUID()).replace(/\//g, "-").slice(0, 100);
-      const existing = existingByKey.get(key) || {};
-      const label = String(price.label || "").trim();
-      const bookingOption = typeof price.bookingOption === "boolean"
-        ? price.bookingOption
-        : typeof existing.bookingOption === "boolean" ? existing.bookingOption : false;
-      const category = String(price.category || existing.category || "misc");
-      const unit = String(price.unit || existing.unit || "night");
-      const labelEn = price.labelEn !== undefined ? String(price.labelEn || "").trim() : String(existing.labelEn || "");
-      return {
-        key,
-        label,
-        ...(labelEn ? { labelEn } : {}),
-        amount: Number.isFinite(Number(price.amount)) ? Math.round(Number(price.amount) * 100) / 100 : NaN,
-        category: PRICE_CATEGORIES.includes(category) ? category : "misc",
-        unit: PRICE_UNITS.includes(unit) ? unit : "night",
-        bookingOption,
-        selectionValue: String(price.selectionValue || existing.selectionValue || label || key).trim(),
-      };
-    })
-    .filter((price) => {
-      if (!price.label || seen.has(price.key)) return false;
-      seen.add(price.key);
-      return true;
-    });
-
-  const invalid = prices.find((price) => !Number.isFinite(price.amount) || price.amount < 0 || price.amount > 10000);
-  if (invalid) {
-    res.status(400).json({ error: `Ungültiger Betrag bei "${invalid.label}".` });
-    return;
-  }
-  const missing = REQUIRED_PRICE_KEYS.filter((key) => existingByKey.has(key) && !seen.has(key));
-  if (missing.length) {
-    const labels = missing.map((key) => existingByKey.get(key).label || key).join(", ");
-    res.status(400).json({ error: `Diese Preise braucht der Preisrechner, sie können nicht gelöscht werden: ${labels}` });
-    return;
-  }
-
-  await repo.replacePrices(prices);
-  res.json({ ok: true, prices: await loadPrices() });
-}));
+// Preise werden in der Camping-App bearbeitet (PUT /api/app/prices), hier nur gelesen.
 
 app.put("/api/admin/pitches", requireAuth, asyncRoute(async (req, res) => {
   const incoming = Array.isArray((req.body || {}).pitches) ? req.body.pitches : [];

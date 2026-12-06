@@ -556,7 +556,7 @@ const getPriceLabel = (key, fallback) => {
 };
 const getFallbackLayout = (zone) => fallbackPitchLayouts[zone] || [];
 const isBookingOptionPrice = (price) =>
-  typeof price.bookingOption === "boolean"
+  window.Pricing ? window.Pricing.isBookingOption(price) : typeof price.bookingOption === "boolean"
     ? price.bookingOption
     : price.category === "pitch" && !["strom", "umwelt"].includes(String(price.key || ""));
 const getPitchOptionValue = (price) => String(price.selectionValue || price.label || price.key || "");
@@ -735,7 +735,7 @@ const getSelectedExtras = (form = bookingForm) => {
     return extras;
   }
   form.querySelectorAll("[data-extra-key]").forEach((input) => {
-    const count = Math.max(0, Math.min(20, Math.floor(Number(input.value) || 0)));
+    const count = input.type === "checkbox" ? (input.checked ? 1 : 0) : Math.max(0, Math.min(20, Math.floor(Number(input.value) || 0)));
     if (count > 0) {
       extras[input.dataset.extraKey] = count;
     }
@@ -777,7 +777,6 @@ const updateBookingEstimate = () => {
     children,
     childrenAge: data.get("childrenAge"),
     extras: getSelectedExtras(),
-    electricity: data.get("electricity") === "on",
     zone: /^(see|lake)/i.test(preferredPitch) ? "see" : preferredPitch,
     prices: bootstrapData.prices,
   });
@@ -807,7 +806,7 @@ const renderPricingTable = () => {
     return;
   }
 
-  pricingTable.innerHTML = bootstrapData.prices
+  pricingTable.innerHTML = (window.Pricing ? window.Pricing.normalizePrices(bootstrapData.prices).filter((price) => price.active) : bootstrapData.prices)
     .map(
       (price) => `
         <div class="pricing-row">
@@ -826,17 +825,18 @@ const renderBookingPitchOptions = () => {
   }
 
   const current = getSelectedExtras();
-  const electricity = Boolean(bookingForm?.querySelector('input[name="electricity"]')?.checked);
-  const options = getBookingPitchOptions();
+  const options = getBookingPitchOptions().map((price) => (window.Pricing ? window.Pricing.normalizePrice(price) : price));
   const label = (price) => escapeAttrValue(currentLanguage === "en" ? price.labelEn || translatePriceLabel(price.label) : price.label);
 
-  bookingOptionsContainer.innerHTML =
-    options
-      .map(
-        (price) => `<label class="booking-qty-row"><span>${label(price)}</span><input type="number" min="0" max="20" inputmode="numeric" placeholder="0" data-extra-key="${escapeAttrValue(price.key)}" name="extra-${escapeAttrValue(price.key)}" value="${current[price.key] || ""}"></label>`,
-      )
-      .join("") +
-    `<label class="booking-strom-row"><input type="checkbox" name="electricity"${electricity ? ' checked=""' : ""}> <span>${escapeAttrValue(getPriceLabel("strom", t("Strom", "Electricity")))}</span></label>`;
+  // Häkchen-Positionen (z. B. Strom) am Ende, über die ganze Breite
+  bookingOptionsContainer.innerHTML = [
+    ...options.filter((price) => price.when !== "check").map(
+      (price) => `<label class="booking-qty-row"><span>${label(price)}</span><input type="number" min="0" max="20" inputmode="numeric" placeholder="0" data-extra-key="${escapeAttrValue(price.key)}" name="extra-${escapeAttrValue(price.key)}" value="${current[price.key] || ""}"></label>`,
+    ),
+    ...options.filter((price) => price.when === "check").map(
+      (price) => `<label class="booking-strom-row"><input type="checkbox" data-extra-key="${escapeAttrValue(price.key)}" name="extra-${escapeAttrValue(price.key)}"${current[price.key] ? ' checked=""' : ""}> <span>${label(price)}</span></label>`,
+    ),
+  ].join("");
 };
 
 const getZoneAvailability = (pitches) => {
@@ -1584,7 +1584,6 @@ const submitBooking = async () => {
     departure: data.get("departure"),
     preferredPitch: data.get("preferredPitch"),
     extras: getSelectedExtras(),
-    electricity: data.get("electricity") === "on",
     adults: Number(data.get("adults") || 0),
     children: Number(data.get("children") || 0),
     childrenAge: data.get("childrenAge"),
@@ -2304,12 +2303,10 @@ const editorHtml = `
     <div class="site-editor-modal-backdrop" data-price-close></div>
     <div class="site-editor-modal-dialog site-editor-modal-dialog-wide">
       <h3>Preise bearbeiten</h3>
-      <div class="site-price-table" id="site-price-table"></div>
-      <button type="button" id="site-price-add">Preis hinzuf&uuml;gen</button>
-      <p class="site-price-status" id="site-price-status" aria-live="polite"></p>
+      <p>Preise und Preisregeln (pro Nacht, pro Person, Saison, Zuschl&auml;ge, Altersgrenzen) werden jetzt in der Camping-App unter <strong>Einstellungen &rarr; Preise &amp; Regeln</strong> bearbeitet. Die Website &uuml;bernimmt sie automatisch.</p>
       <div class="site-editor-modal-actions">
         <button type="button" id="site-price-cancel" data-price-close>Schlie&szlig;en</button>
-        <button type="button" id="site-price-save">Preise speichern</button>
+        <a class="button-primary" href="https://camping-app-bl6rxddhbq-ew.a.run.app/" target="_blank" rel="noopener">Camping-App &ouml;ffnen</a>
       </div>
     </div>
   </div>
@@ -2732,88 +2729,6 @@ const syncActiveDetailPositionsToTemplate = (zone = activeDetailZone) => {
   });
 };
 
-// Preise, die der Preisrechner fest braucht (siehe REQUIRED_PRICE_KEYS im Server)
-const REQUIRED_PRICE_KEYS = ["adult", "touristTaxAdult", "child", "seeNight", "seeWeek", "oneNightHighSeason"];
-
-const priceEditorRow = (price, index) => {
-  const required = REQUIRED_PRICE_KEYS.includes(price.key);
-  return `
-        <div class="site-price-row" data-price-row="${index}" data-price-key="${escapeAttrValue(price.key)}" data-price-category="${escapeAttrValue(price.category || "misc")}" data-price-selection-value="${escapeAttrValue(price.selectionValue || "")}">
-          <input type="text" data-price-label value="${escapeAttrValue(price.label)}" placeholder="Bezeichnung" aria-label="Bezeichnung" />
-          <input type="text" data-price-label-en value="${escapeAttrValue(price.labelEn || "")}" placeholder="English (optional)" aria-label="Bezeichnung Englisch" />
-          <input type="number" step="0.01" min="0" data-price-amount value="${Number(price.amount || 0)}" aria-label="Betrag in Euro" />
-          <select data-price-unit aria-label="Einheit">
-            <option value="night"${price.unit !== "flat" ? " selected" : ""}>pro Nacht</option>
-            <option value="flat"${price.unit === "flat" ? " selected" : ""}>pauschal</option>
-          </select>
-          <label class="site-price-flag"><input type="checkbox" data-price-booking-option-toggle ${isBookingOptionPrice(price) ? "checked" : ""}> Bei Platzwahl anzeigen</label>
-          ${required
-            ? '<span class="site-price-required" title="Wird vom Preisrechner verwendet">Pflicht</span>'
-            : '<button type="button" class="site-price-remove">L&ouml;schen</button>'}
-        </div>
-      `;
-};
-
-const bindPriceRemoveButtons = (table) => {
-  table.querySelectorAll(".site-price-remove").forEach((button) => {
-    button.onclick = () => button.closest("[data-price-row]").remove();
-  });
-};
-
-const renderPublicPriceEditor = () => {
-  const table = document.querySelector("#site-price-table");
-  if (!table) {
-    return;
-  }
-  table.innerHTML = bootstrapData.prices.map(priceEditorRow).join("");
-  bindPriceRemoveButtons(table);
-  const status = document.querySelector("#site-price-status");
-  if (status) status.textContent = "";
-};
-
-const savePublicPrices = async () => {
-  const status = document.querySelector("#site-price-status");
-  const saveButton = document.querySelector("#site-price-save");
-  const prices = Array.from(document.querySelectorAll("[data-price-row]")).map((row, index) => {
-    const label = String(row.querySelector("[data-price-label]").value || "").trim();
-    const key = row.dataset.priceKey || `custom_${Date.now()}_${index}`;
-    return {
-      key,
-      label,
-      labelEn: String(row.querySelector("[data-price-label-en]")?.value || "").trim(),
-      amount: Number(row.querySelector("[data-price-amount]").value || 0),
-      category: row.dataset.priceCategory || "misc",
-      unit: row.querySelector("[data-price-unit]")?.value || "night",
-      bookingOption: Boolean(row.querySelector("[data-price-booking-option-toggle]")?.checked),
-      // Bestehenden Auswahlwert behalten: bereits gespeicherte Anfragen und
-      // Preiszuordnung hängen daran. Nur neue Preise bekommen das Label.
-      selectionValue: row.dataset.priceSelectionValue || label || key,
-    };
-  });
-  if (prices.some((price) => !price.label)) {
-    if (status) status.textContent = "Jeder Preis braucht eine Bezeichnung.";
-    return;
-  }
-  if (saveButton) saveButton.disabled = true;
-  if (status) status.textContent = "Speichere …";
-  try {
-    const result = await publicApi("/api/admin/prices", {
-      method: "PUT",
-      body: JSON.stringify({ prices }),
-    });
-    bootstrapData.prices = result.prices;
-    renderPricingTable();
-    renderBookingPitchOptions();
-    updateBookingEstimate();
-    document.querySelector("#site-price-modal").hidden = true;
-    setEditorStatusMessage("Preise gespeichert.");
-  } catch (error) {
-    if (status) status.textContent = `Nicht gespeichert: ${error.message}`;
-  } finally {
-    if (saveButton) saveButton.disabled = false;
-  }
-};
-
 const saveContentChanges = async () => {
   if (pendingChangeCount() === 0) {
     return;
@@ -3208,7 +3123,6 @@ const initPublicEditor = async () => {
   const priceModal = document.querySelector("#site-price-modal");
   const settingsModal = document.querySelector("#site-settings-modal");
   const contactRequestsModal = document.querySelector("#site-contact-requests-modal");
-  const addPriceButton = document.querySelector("#site-price-add");
   const detailSaveButton = ensurePitchDetailSaveButton();
   const bookingEmailInput = document.querySelector("#site-settings-booking-email");
   const bookingPhoneInput = document.querySelector("#site-settings-booking-phone");
@@ -3347,7 +3261,6 @@ const initPublicEditor = async () => {
 
   detailSaveButton?.addEventListener("click", saveContentChanges);
 
-  document.querySelector("#site-price-save").addEventListener("click", savePublicPrices);
   document.querySelector("#site-links-save").addEventListener("click", saveLinksEditor);
   document.querySelector("#site-links-add").addEventListener("click", () => {
     const table = document.querySelector("#site-links-table");
@@ -3365,16 +3278,6 @@ const initPublicEditor = async () => {
       event.currentTarget.closest("[data-link-row]").remove();
     });
   });
-  addPriceButton.addEventListener("click", () => {
-    const table = document.querySelector("#site-price-table");
-    table.insertAdjacentHTML(
-      "beforeend",
-      priceEditorRow({ key: `custom_${Date.now()}`, label: "", amount: 0, category: "misc", unit: "night", bookingOption: false }, "new"),
-    );
-    bindPriceRemoveButtons(table);
-    table.querySelector(".site-price-row:last-child [data-price-label]").focus();
-  });
-
   loginForm.addEventListener("submit", async (event) => {
     event.preventDefault();
     loginStatus.textContent = "";
@@ -3442,7 +3345,6 @@ const initPublicEditor = async () => {
   updateSaveButtonState();
 
   priceButton.addEventListener("click", () => {
-    renderPublicPriceEditor();
     priceModal.hidden = false;
   });
 
@@ -3781,7 +3683,13 @@ const init = async () => {
         return;
       }
 
-      if (Object.keys(selectedExtras).filter((key) => key !== "hund").length === 0) {
+      // mindestens ein Fahrzeug/Zelt (Anzahl-Position der Gruppe „Platz“, ohne Hund)
+      const pitchKeys = new Set(
+        (window.Pricing ? window.Pricing.normalizePrices(bootstrapData.prices) : [])
+          .filter((price) => price.when === "qty" && price.group === "pitch" && price.key !== "hund")
+          .map((price) => price.key),
+      );
+      if (pitchKeys.size > 0 && !Object.keys(selectedExtras).some((key) => pitchKeys.has(key))) {
         formStatus.textContent = t("Bitte mindestens ein Fahrzeug oder Zelt angeben.", "Please enter at least one vehicle or tent.");
         return;
       }
