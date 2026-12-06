@@ -468,6 +468,17 @@ const enhancePublicHtml = (html, language) => {
   if (!out.includes('class="language-switch"')) {
     out = out.replace(/(<header class="site-header"[\s\S]*?)(<\/header>)/i, (_m, inner, close) => `${inner}  ${languageSwitchHtml(language)}\n      ${close}`);
   }
+  // Menü: Element für den gleitenden Rahmen + Textkopie für reservierte Fettbreite,
+  // damit schon der erste Frame stimmt (wichtig für den Seitenübergang).
+  out = out.replace(/(<nav class="site-nav"[^>]*>)([\s\S]*?)(<\/nav>)/i, (_m, open, inner, close) => {
+    let body = inner.replace(/<a (?![^>]*data-label)([^>]*)>([^<]*)<\/a>/g, (link, attrs, text) =>
+      /nav-cta/.test(attrs) ? link : `<a ${attrs} data-label="${text.trim().replace(/"/g, "&quot;")}">${text}</a>`,
+    );
+    if (!body.includes("nav-indicator")) {
+      body = `\n          <span class="nav-indicator" aria-hidden="true"></span>${body}`;
+    }
+    return `${open}${body}${close}`;
+  });
   return out;
 };
 
