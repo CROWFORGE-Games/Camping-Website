@@ -34,14 +34,11 @@ Diese Version erweitert die bisher statische Website um eine geschützte Admin-A
 - `npm run open`: öffnet nur die Website im Browser
 - `npm start`: startet nur den Server
 
-## Standard-Zugang
+## Zugang
 
-Wenn noch kein Benutzer existiert, wird beim ersten Start ein Admin-Benutzer angelegt:
-
-- E-Mail: Wert aus `ADMIN_EMAIL`
-- Passwort: Wert aus `ADMIN_PASSWORD`
-
-Diese Standardwerte unbedingt direkt ändern.
+Login über Firebase Authentication. Zugriff hat nur, wer den Custom Claim `admin: true` hat.
+Den ersten Admin legst du mit `npm run create-admin -- <email>` im Repo **Camping-App** an,
+weitere Benutzer in der Admin-App unter `Benutzer`. Es gibt keine Standard-Passwörter mehr.
 
 ## Wichtige Bereiche
 
@@ -64,7 +61,7 @@ Diese Standardwerte unbedingt direkt ändern.
 
 ## Bilder und Edit-Modus
 
-Im Admin-Bereich können Bilder hochgeladen werden. Die Dateien landen in `uploads/`.
+Im Admin-Bereich können Bilder hochgeladen werden. Die Dateien landen im Cloud-Storage-Bucket unter `uploads/`.
 
 Die Seitenbearbeitung funktioniert aktuell als geschützter HTML-Editor für:
 
@@ -87,31 +84,13 @@ Wichtig:
 - Kontaktanfragen sind in der Admin-Konsole sichtbar
 - Buchungen und Kontaktanfragen können optional Push-Benachrichtigungen auslösen
 
-## Google Apps Script
+## Datenhaltung: Firestore
 
-Optional können Anfragen und Stellplätze zusätzlich über einen Google-Apps-Script-Web-App-Webhook in Google Sheets geschrieben werden.
+Alle Daten (Anfragen, Preise, Stellplätze, Einstellungen, Seiteninhalte, Push-Abos) liegen in
+Firestore, gemeinsam mit der Camping-App. Datenmodell, Migration aus dem alten Google Sheet und
+Emulator-Setup: siehe `docs/FIRESTORE.md` im Repo **Camping-App**.
 
-Benötigte Variablen:
-
-- `GOOGLE_APPS_SCRIPT_ENABLED=true`
-- `GOOGLE_APPS_SCRIPT_WEBHOOK_URL=...`
-- `GOOGLE_APPS_SCRIPT_TOKEN=...`
-- `GOOGLE_APPS_SCRIPT_BOOKINGS_SHEET=Buchungen`
-- `GOOGLE_APPS_SCRIPT_CONTACT_SHEET=Anfragen`
-- `GOOGLE_APPS_SCRIPT_SPOTS_SHEET=Spots`
-- `RESEND_API_KEY=...`
-- `RESEND_FROM_EMAIL=...`
-- `RESEND_FROM_NAME=Hiasen Hof Website`
-
-Wichtig:
-
-- `Kontaktformular` schreibt in das Blatt `Anfragen`.
-- `Campinganfragen` von der Buchungsseite schreiben ebenfalls in das Blatt `Anfragen`.
-- `Buchungen` bleibt damit frei für später bestätigte Buchungen mit Zusatzfeldern wie Zahlungsstatus.
-- `Spots` wird mit `Stellplatz`, `Stellplatznummer` und `Status` synchron gehalten.
-- Die Website liest die Stellplatz-Statuswerte beim Laden direkt aus `Spots` über Google Apps Script.
-- Wenn `Resend` konfiguriert ist, wird zusätzlich eine E-Mail mit Anfrageart und Formulardaten versendet.
-- Das Token ist optional, aber empfohlen.
+Wenn `Resend` konfiguriert ist, wird zusätzlich eine E-Mail mit Anfrageart und Formulardaten versendet.
 
 ## Push-Benachrichtigungen
 
@@ -128,7 +107,7 @@ Voraussetzungen:
 Vor echtem Live-Betrieb sollte noch ergänzt werden:
 
 1. HTTPS / Reverse Proxy
-2. Backup-Konzept für `data/` und `uploads/`
+2. Backup-Konzept (Firestore-Export/PITR, Bucket-Versionierung)
 3. Rollenrechte feiner trennen
 4. Änderungsprotokoll für Inhalte und Preise
 5. Optional echte visuelle CMS-Blöcke statt rohem HTML
@@ -136,16 +115,14 @@ Vor echtem Live-Betrieb sollte noch ergänzt werden:
 
 ## Google Cloud
 
-Für Google Cloud ist jetzt eine vorbereitete Cloud-Run-Konfiguration vorhanden:
-
 - Anleitung: `deploy/google-cloud/README.md`
 - Beispiel-Variablen: `deploy/google-cloud/cloudrun.env.yaml.example`
 - Deploy-Skript: `deploy/google-cloud/deploy.ps1`
 
-Für diese App ist Cloud Run mit genau einer Instanz und einem gemounteten Cloud-Storage-Bucket vorgesehen, damit `data/store.json` und `uploads/` persistent bleiben.
+Der Service ist zustandslos (Firestore + Cloud Storage) und kann mit mehreren Instanzen laufen.
 
 ## Datenablage
 
-- `data/store.json`: Benutzer, Preise, Stellplätze, Buchungen, Einstellungen, Push-Subscriptions
-- `uploads/`: hochgeladene Bilder
-- HTML-Dateien im Projektstamm: öffentliche Seiten und Edit-Modus-Ziel
+- Firestore: siehe oben
+- Cloud Storage `gs://<STORAGE_BUCKET>/uploads/`: hochgeladene Bilder (lokal ohne Bucket: `uploads/`)
+- HTML-Dateien im Projektstamm: öffentliche Seiten und Vorlage für den Edit-Modus

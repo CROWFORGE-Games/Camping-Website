@@ -1,60 +1,49 @@
+"use strict";
+
+// Lokale Entwicklung: .env laden (auf Cloud Run kommen die Werte aus der Service-Konfiguration)
+try {
+  process.loadEnvFile(require("path").join(__dirname, ".env"));
+} catch {
+  /* keine .env vorhanden */
+}
+
 const express = require("express");
-const session = require("express-session");
-const bcrypt = require("bcryptjs");
 const fs = require("fs");
 const path = require("path");
 const crypto = require("crypto");
 const multer = require("multer");
 const webPush = require("web-push");
 
+const repo = require("./lib/repo");
+const authService = require("./lib/auth");
+const { bucket, projectId, databaseId } = require("./lib/firebase");
+
 const ROOT_DIR = __dirname;
+const ADMIN_DIR = path.join(ROOT_DIR, "admin");
+
 const parseBooleanEnv = (value, fallback = false) => {
   if (value === undefined || value === null || value === "") {
     return fallback;
   }
-
+  if (typeof value === "boolean") return value;
   return ["1", "true", "yes", "on"].includes(String(value).trim().toLowerCase());
 };
 
-const resolveStoragePath = (value, fallbackFolder) => {
-  if (!value) {
-    return path.join(ROOT_DIR, fallbackFolder);
-  }
-
-  return path.resolve(String(value));
-};
-
-const DATA_DIR = resolveStoragePath(process.env.DATA_DIR, "data");
-const UPLOADS_DIR = resolveStoragePath(process.env.UPLOADS_DIR, "uploads");
-const STORE_FILE = path.join(DATA_DIR, "store.json");
-const PAGE_OVERRIDES_DIR = path.join(DATA_DIR, "pages");
-const ADMIN_DIR = path.join(ROOT_DIR, "admin");
-
 const PORT = Number(process.env.PORT || 3001);
-const SESSION_SECRET = process.env.SESSION_SECRET || "change-this-secret";
-if (!process.env.SESSION_SECRET) {
-  console.warn("WARNUNG: SESSION_SECRET ist nicht gesetzt! Bitte einen sicheren Wert in der .env-Datei hinterlegen.");
-}
-const ADMIN_EMAIL = process.env.ADMIN_EMAIL || "admin@hiasenhof.local";
-const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || "change-me-now";
-const BOOKING_RECIPIENT_EMAIL =
-  process.env.BOOKING_RECIPIENT_EMAIL || "info@hiasenhof-thiersee.at";
+// Login mit „admin“ statt E-Mail → diese Adresse
+const ADMIN_EMAIL = String(process.env.ADMIN_EMAIL || "").trim();
+const BOOKING_RECIPIENT_EMAIL = process.env.BOOKING_RECIPIENT_EMAIL || "info@hiasenhof-thiersee.at";
 const BOOKING_PHONE = process.env.BOOKING_PHONE || "+43 664 885 305 24";
 const RESEND_API_KEY = String(process.env.RESEND_API_KEY || "").trim();
 const RESEND_FROM_EMAIL = String(process.env.RESEND_FROM_EMAIL || "").trim();
 const RESEND_FROM_NAME = String(process.env.RESEND_FROM_NAME || "Camping").trim();
-const GOOGLE_APPS_SCRIPT_ENABLED = parseBooleanEnv(process.env.GOOGLE_APPS_SCRIPT_ENABLED, false);
-const GOOGLE_APPS_SCRIPT_WEBHOOK_URL = String(process.env.GOOGLE_APPS_SCRIPT_WEBHOOK_URL || "").trim();
-const GOOGLE_APPS_SCRIPT_TOKEN = String(process.env.GOOGLE_APPS_SCRIPT_TOKEN || "").trim();
-const GOOGLE_APPS_SCRIPT_BOOKINGS_SHEET = String(process.env.GOOGLE_APPS_SCRIPT_BOOKINGS_SHEET || "Camping").trim();
-const GOOGLE_APPS_SCRIPT_CONTACT_SHEET = String(process.env.GOOGLE_APPS_SCRIPT_CONTACT_SHEET || "Anfragen").trim();
-const GOOGLE_APPS_SCRIPT_SPOTS_SHEET = String(process.env.GOOGLE_APPS_SCRIPT_SPOTS_SHEET || "Spots").trim();
-const GOOGLE_APPS_SCRIPT_SETTINGS_SHEET = String(process.env.GOOGLE_APPS_SCRIPT_SETTINGS_SHEET || "Einstellungen").trim();
-const GOOGLE_APPS_SCRIPT_PRICES_SHEET = String(process.env.GOOGLE_APPS_SCRIPT_PRICES_SHEET || "Preise").trim();
 const VAPID_PUBLIC_KEY = process.env.VAPID_PUBLIC_KEY || "";
 const VAPID_PRIVATE_KEY = process.env.VAPID_PRIVATE_KEY || "";
 const TRUST_PROXY = Number(process.env.TRUST_PROXY || 0);
 const SESSION_COOKIE_SECURE = parseBooleanEnv(process.env.SESSION_COOKIE_SECURE, false);
+// Firebase Hosting reicht nur ein Cookie namens "__session" durch.
+const SESSION_COOKIE_NAME = "__session";
+
 const DISPLAY_TIME_ZONE = "Europe/Vienna";
 const displayDateTimeFormatter = new Intl.DateTimeFormat("de-AT", {
   timeZone: DISPLAY_TIME_ZONE,
@@ -168,203 +157,6 @@ const defaultPitches = () => {
   );
 };
 
-const defaultStore = () => ({
-  users: [],
-  settings: {
-    siteName: "Hiasen Hof am Thiersee",
-    bookingRecipientEmail: BOOKING_RECIPIENT_EMAIL,
-    bookingPhone: BOOKING_PHONE,
-    senderName: RESEND_FROM_NAME || "Camping",
-    vapid: {
-      publicKey: VAPID_PUBLIC_KEY,
-      privateKey: VAPID_PRIVATE_KEY,
-    },
-  },
-  prices: defaultPrices(),
-  pitches: defaultPitches(),
-  bookings: [],
-  contactRequests: [],
-  pushSubscriptions: [],
-  pages: {},
-});
-
-const ensureDirectories = () => {
-  [DATA_DIR, PAGE_OVERRIDES_DIR, UPLOADS_DIR, ADMIN_DIR].forEach((dirPath) => {
-    if (!fs.existsSync(dirPath)) {
-      fs.mkdirSync(dirPath, { recursive: true });
-    }
-  });
-};
-
-let storeCache = null;
-
-const loadStore = () => {
-  if (storeCache) return storeCache;
-
-  if (!fs.existsSync(STORE_FILE)) {
-    const store = defaultStore();
-    writeStore(store);
-    return store;
-  }
-
-  try {
-    const parsed = JSON.parse(fs.readFileSync(STORE_FILE, "utf8"));
-    const parsedSettings = { ...(parsed.settings || {}) };
-    // adminPassword nie im Klartext im Speicher halten (Migration alter Stores)
-    delete parsedSettings.adminPassword;
-
-    storeCache = {
-      ...defaultStore(),
-      ...parsed,
-      settings: {
-        ...defaultStore().settings,
-        ...parsedSettings,
-        vapid: {
-          ...defaultStore().settings.vapid,
-          ...(parsedSettings.vapid || {}),
-        },
-      },
-      pages: parsed.pages || {},
-    };
-    return storeCache;
-  } catch (error) {
-    console.error("Store konnte nicht gelesen werden, Standarddaten werden genutzt.", error);
-    const store = defaultStore();
-    writeStore(store);
-    return store;
-  }
-};
-
-const writeStore = (store) => {
-  storeCache = store;
-  const tmpFile = STORE_FILE + ".tmp";
-  fs.writeFileSync(tmpFile, JSON.stringify(store, null, 2), "utf8");
-  fs.renameSync(tmpFile, STORE_FILE);
-};
-
-const appsScriptConfig = () => ({
-  enabled: GOOGLE_APPS_SCRIPT_ENABLED && Boolean(GOOGLE_APPS_SCRIPT_WEBHOOK_URL),
-  url: GOOGLE_APPS_SCRIPT_WEBHOOK_URL,
-  token: GOOGLE_APPS_SCRIPT_TOKEN,
-});
-
-const appsScriptReadCache = new Map();
-
-const appsScriptCacheTtlFor = (eventType) => {
-  const map = {
-    settings: 15000,
-    prices: 15000,
-    inquiries: 5000,
-    spots: 5000,
-  };
-
-  return map[eventType] || 5000;
-};
-
-const appsScriptCacheKey = (eventType, params = {}) =>
-  `${eventType}:${JSON.stringify(
-    Object.fromEntries(Object.entries(params).sort(([a], [b]) => a.localeCompare(b, "de"))),
-  )}`;
-
-const invalidateAppsScriptCache = (eventType) => {
-  Array.from(appsScriptReadCache.keys()).forEach((key) => {
-    if (key.startsWith(`${eventType}:`)) {
-      appsScriptReadCache.delete(key);
-    }
-  });
-};
-
-const postToAppsScript = async (eventType, payload) => {
-  const config = appsScriptConfig();
-
-  if (!config.enabled) {
-    return;
-  }
-
-  const response = await fetch(config.url, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify({
-      token: config.token || "",
-      eventType,
-      payload,
-    }),
-  });
-
-  const data = await response.json().catch(() => ({}));
-
-  if (!response.ok || data.ok === false) {
-    throw new Error(data.error || `Apps Script Fehler: ${response.status} ${response.statusText}`);
-  }
-
-  if (["saveSettings"].includes(eventType)) {
-    invalidateAppsScriptCache("settings");
-  }
-  if (["savePrices"].includes(eventType)) {
-    invalidateAppsScriptCache("prices");
-  }
-  if (["booking", "contact", "deleteInquiry", "updateInquiryStatus"].includes(eventType)) {
-    invalidateAppsScriptCache("inquiries");
-  }
-  if (["spots", "appendSpotReservation"].includes(eventType)) {
-    invalidateAppsScriptCache("spots");
-  }
-};
-
-const getFromAppsScript = async (eventType, params = {}) => {
-  const config = appsScriptConfig();
-
-  if (!config.enabled) {
-    return null;
-  }
-
-  const cacheKey = appsScriptCacheKey(eventType, params);
-  const cached = appsScriptReadCache.get(cacheKey);
-  if (cached && cached.expiresAt > Date.now()) {
-    return cached.data;
-  }
-
-  const url = new URL(config.url);
-  url.searchParams.set("eventType", eventType);
-
-  if (config.token) {
-    url.searchParams.set("token", config.token);
-  }
-
-  Object.entries(params).forEach(([key, value]) => {
-    if (value !== undefined && value !== null && value !== "") {
-      url.searchParams.set(key, String(value));
-    }
-  });
-
-  const response = await fetch(url, { method: "GET" });
-  const data = await response.json().catch(() => ({}));
-
-  if (!response.ok || data.ok === false) {
-    throw new Error(data.error || `Apps Script Fehler: ${response.status} ${response.statusText}`);
-  }
-
-  appsScriptReadCache.set(cacheKey, {
-    data,
-    expiresAt: Date.now() + appsScriptCacheTtlFor(eventType),
-  });
-
-  return data;
-};
-
-
-const formatPitchStatusForSheet = (status) => {
-  const map = {
-    free: "0",
-    reserved: "1",
-    occupied: "2",
-  };
-
-  return map[String(status || "").trim()] || String(status || "").trim() || "0";
-};
-
 const normalizeDateOnly = (value) => {
   const raw = String(value || "").trim();
 
@@ -438,6 +230,7 @@ const rangesOverlap = (selectedArrival, selectedDeparture, entryFrom, entryTo) =
   return arrival < effectiveTo && departure > effectiveFrom;
 };
 
+
 const normalizePitchZone = (value) => {
   const normalized = String(value || "")
     .trim()
@@ -492,129 +285,6 @@ const zoneLabelForZone = (zone) => {
   return map[String(zone || "").trim()] || String(zone || "Stellplatz").trim();
 };
 
-const mergePitchesWithSheetRows = (pitches, rows, selectedRange = {}) => {
-  const existingPitchMap = new Map(
-    pitches.map((pitch) => [
-      `${normalizePitchZone(pitch.zone || pitch.zoneLabel)}:${Number(pitch.number || 0)}`,
-      { ...pitch, status: pitch.status || "free", active: Boolean(pitch.active) },
-    ]),
-  );
-  const pitchMap = new Map();
-  const eventsMap = new Map();
-  let validRowCount = 0;
-
-  (Array.isArray(rows) ? rows : []).forEach((row) => {
-    const zone = normalizePitchZone(row.stellplatz);
-    const number = Number(row.stellplatznummer || 0);
-    const status = parsePitchStatusFromSheet(row.status);
-    const from = normalizeDateOnly(row.von || row.from || row.start || "");
-    const to = normalizeDateOnly(row.bis || row.to || row.end || "");
-
-    if (!zone || !number || !status) {
-      return;
-    }
-
-    validRowCount += 1;
-    const key = `${zone}:${number}`;
-    const existing = existingPitchMap.get(key);
-
-    if (!pitchMap.has(key)) {
-      pitchMap.set(key, {
-        ...(existing || {
-          id: `${zone}-${number}`,
-          zone,
-          zoneLabel: zoneLabelForZone(zone),
-          number,
-          status: "free",
-          active: true,
-        }),
-      });
-    }
-
-    if (!eventsMap.has(key)) {
-      eventsMap.set(key, []);
-    }
-
-    eventsMap.get(key).push({
-      status,
-      from,
-      to,
-    });
-  });
-
-  if (validRowCount === 0) {
-    return [...existingPitchMap.values()].sort((a, b) => {
-      if (a.zone === b.zone) {
-        return Number(a.number || 0) - Number(b.number || 0);
-      }
-
-      return String(a.zone || "").localeCompare(String(b.zone || ""), "de");
-    });
-  }
-
-  const hasRange = hasValidSelectedRange(selectedRange.arrival, selectedRange.departure);
-  const statusRank = { free: 0, reserved: 1, occupied: 2 };
-
-  const merged = Array.from(pitchMap.entries()).map(([key, pitch]) => {
-    const events = eventsMap.get(key) || [];
-    const baseStatus =
-      events.find((entry) => !entry.from && !entry.to)?.status ||
-      pitch.status ||
-      "free";
-
-    let status = baseStatus;
-
-    if (hasRange) {
-      const overlapping = events.filter((entry) =>
-        rangesOverlap(selectedRange.arrival, selectedRange.departure, entry.from, entry.to),
-      );
-
-      if (overlapping.length > 0) {
-        status = overlapping.reduce((current, entry) => {
-          return statusRank[entry.status] > statusRank[current] ? entry.status : current;
-        }, "free");
-      }
-    }
-
-    return {
-      ...pitch,
-      status,
-      active: true,
-    };
-  });
-
-  return merged.sort((a, b) => {
-    if (a.zone === b.zone) {
-      return Number(a.number || 0) - Number(b.number || 0);
-    }
-
-    return String(a.zone || "").localeCompare(String(b.zone || ""), "de");
-  });
-};
-
-const resolvePitchesWithRemoteStatus = async (pitches, selectedRange = {}) => {
-  const config = appsScriptConfig();
-  const freeFallback = pitches.map((pitch) => ({ ...pitch, status: "free" }));
-
-  if (!config.enabled) {
-    return freeFallback;
-  }
-
-  try {
-    const data = await getFromAppsScript("spots", {
-      sheetName: GOOGLE_APPS_SCRIPT_SPOTS_SHEET,
-    });
-
-    if (!Array.isArray(data?.rows) || data.rows.length === 0) {
-      return freeFallback;
-    }
-
-    return mergePitchesWithSheetRows(freeFallback, data.rows, selectedRange);
-  } catch (error) {
-    console.error("Spots konnten nicht aus Google Sheets gelesen werden.", error);
-    return freeFallback;
-  }
-};
 
 const parsePreferredPitch = (value) => {
   const raw = String(value || "").trim();
@@ -633,511 +303,227 @@ const parsePreferredPitch = (value) => {
   };
 };
 
-
-const syncBookingToAppsScript = async (booking) => {
-  const preferredPitch = parsePreferredPitch(booking.preferredPitch);
-
-  await postToAppsScript("booking", {
-    sheetName: GOOGLE_APPS_SCRIPT_CONTACT_SHEET,
-    row: {
-      inquiryType: "Campinganfrage",
-      createdAt: formatDateTimeForDisplay(booking.createdAt),
-      status: booking.status,
-      name: booking.name,
-      email: booking.email,
-      phone: booking.phone,
-      street: booking.street,
-      city: booking.city,
-      country: booking.country,
-      arrival: booking.arrival,
-      departure: booking.departure,
-      preferredPitch: booking.preferredPitch,
-      preferredPitchZone: preferredPitch.label,
-      preferredPitchNumber: preferredPitch.number,
-      pitchTypes: Array.isArray(booking.pitchTypes) ? booking.pitchTypes.join(", ") : "",
-      adults: booking.adults,
-      children: booking.children,
-      childrenAge: booking.childrenAge,
-      estimatedTotal: booking.estimatedTotal,
-      message: booking.message,
-      id: booking.id,
-    },
-  });
-};
-
-const syncContactRequestToAppsScript = async (contactRequest) => {
-  await postToAppsScript("contact", {
-    sheetName: GOOGLE_APPS_SCRIPT_CONTACT_SHEET,
-    row: {
-      inquiryType: "Kontaktanfrage",
-      createdAt: formatDateTimeForDisplay(contactRequest.createdAt),
-      status: contactRequest.status,
-      name: contactRequest.name,
-      email: contactRequest.email,
-      phone: contactRequest.phone,
-      subject: contactRequest.subject,
-      message: contactRequest.message,
-      id: contactRequest.id,
-    },
-  });
-};
-
-const deleteInquiryFromAppsScript = async (id) => {
-  await postToAppsScript("deleteInquiry", {
-    sheetName: GOOGLE_APPS_SCRIPT_CONTACT_SHEET,
-    id,
-  });
-};
-
-const updateInquiryStatusInAppsScript = async (id, status) => {
-  await postToAppsScript("updateInquiryStatus", {
-    sheetName: GOOGLE_APPS_SCRIPT_CONTACT_SHEET,
-    id,
-    status,
-  });
-};
-
-const appendSpotReservationToAppsScript = async ({ zoneLabel, number, status, from, to }) => {
-  await postToAppsScript("appendSpotReservation", {
-    sheetName: GOOGLE_APPS_SCRIPT_SPOTS_SHEET,
-    row: {
-      stellplatz: zoneLabel,
-      stellplatznummer: number,
-      status: formatPitchStatusForSheet(status),
-      von: normalizeDateOnly(from),
-      bis: normalizeDateOnly(to),
-    },
-  });
-};
-
-const normalizeInquiryStatus = (status) => {
+const parsePitchStatus = (status) => {
   const normalized = String(status || "").trim().toLowerCase();
-  return normalized === "done" ? "done" : "new";
+  if (!normalized || normalized === "0" || normalized === "frei" || normalized === "free") return "free";
+  if (normalized === "1" || normalized === "reserviert" || normalized === "reserved") return "reserved";
+  if (normalized === "2" || normalized === "besetzt" || normalized === "occupied") return "occupied";
+  return "free";
 };
 
-const normalizeInquiryType = (value) => {
-  const normalized = String(value || "").trim().toLowerCase();
-  return normalized.includes("camp") || normalized.includes("buch") ? "booking" : "contact";
-};
-
-const parseInquiryRowFromAppsScript = (row) => {
-  const type = normalizeInquiryType(row.inquiryType);
-  return {
-    id: String(row.id || "").trim(),
-    type,
-    status: normalizeInquiryStatus(row.status),
-    createdAt: String(row.createdAt || "").trim(),
-    name: String(row.name || "").trim(),
-    email: String(row.email || "").trim(),
-    phone: String(row.phone || "").trim(),
-    street: String(row.street || "").trim(),
-    city: String(row.city || "").trim(),
-    country: String(row.country || "").trim(),
-    subject: String(row.subject || "").trim(),
-    arrival: String(row.arrival || "").trim(),
-    departure: String(row.departure || "").trim(),
-    preferredPitch: String(row.preferredPitch || "").trim(),
-    preferredPitchZone: String(row.preferredPitchZone || "").trim(),
-    preferredPitchNumber: String(row.preferredPitchNumber || "").trim(),
-    pitchTypes:
-      Array.isArray(row.pitchTypes)
-        ? row.pitchTypes
-        : String(row.pitchTypes || "")
-            .split(",")
-            .map((entry) => entry.trim())
-            .filter(Boolean),
-    adults: Number(row.adults || 0),
-    children: Number(row.children || 0),
-    childrenAge: String(row.childrenAge || "").trim(),
-    estimatedTotal: String(row.estimatedTotal || "").trim(),
-    message: String(row.message || "").trim(),
-  };
-};
-
-const getInquiriesFromAppsScript = async () => {
-  const config = appsScriptConfig();
-
-  if (!config.enabled) {
-    return null;
-  }
-
-  try {
-    const data = await getFromAppsScript("inquiries", {
-      sheetName: GOOGLE_APPS_SCRIPT_CONTACT_SHEET,
-    });
-
-    if (!Array.isArray(data?.rows)) {
-      return [];
+const sortPitches = (pitches) =>
+  [...pitches].sort((a, b) => {
+    if (a.zone === b.zone) {
+      return Number(a.number || 0) - Number(b.number || 0);
     }
-
-    return data.rows
-      .map(parseInquiryRowFromAppsScript)
-      .filter((entry) => entry.id);
-  } catch (error) {
-    console.error("Anfragen konnten nicht aus Google Sheets gelesen werden.", error);
-    return null;
-  }
-};
-
-const parseSettingsRowsFromAppsScript = (rows) => {
-  const settings = {};
-
-  (Array.isArray(rows) ? rows : []).forEach((row) => {
-    const key = String(row.key || "").trim();
-    if (!key) {
-      return;
-    }
-    settings[key] = String(row.value || "").trim();
+    return String(a.zone || "").localeCompare(String(b.zone || ""), "de");
   });
 
+// ─── Daten aus Firestore (mit Defaults) ──────────────────────────────────────
+
+const SETTING_KEYS = ["siteName", "bookingRecipientEmail", "bookingPhone", "senderName", "cc"];
+
+const loadSettings = async () => {
+  const stored = await repo.getSettings();
+  const settings = {
+    siteName: "Hiasen Hof am Thiersee",
+    bookingRecipientEmail: BOOKING_RECIPIENT_EMAIL,
+    bookingPhone: BOOKING_PHONE,
+    senderName: RESEND_FROM_NAME || "Camping",
+    cc: "",
+  };
+  SETTING_KEYS.forEach((key) => {
+    if (stored[key] !== undefined && stored[key] !== null && String(stored[key]).trim() !== "") {
+      settings[key] = String(stored[key]);
+    }
+  });
   return settings;
 };
 
-const saveSettingsToAppsScript = async (settings) => {
-  await postToAppsScript("saveSettings", {
-    sheetName: GOOGLE_APPS_SCRIPT_SETTINGS_SHEET,
-    settings: {
-      bookingRecipientEmail: settings.bookingRecipientEmail || "",
-      bookingPhone: settings.bookingPhone || "",
-      senderName: settings.senderName || "",
-      adminPassword: settings.adminPassword || "",
-    },
-  });
+const loadPrices = async () => {
+  const prices = await repo.listPrices();
+  return prices.length > 0 ? prices : defaultPrices();
 };
 
-const parsePricesRowsFromAppsScript = (rows) =>
-  (Array.isArray(rows) ? rows : [])
-    .map((row, index) => {
-      const key = String(row.key || "").trim() || `custom_${index}`;
-      const label = String(row.label || "").trim();
-      if (!label) {
-        return null;
-      }
-
-      return {
-        key,
-        label,
-        amount: Number(row.amount || 0),
-        category: String(row.category || "misc").trim() || "misc",
-        unit: String(row.unit || "night").trim() || "night",
-        bookingOption: parseBooleanEnv(row.bookingOption, false),
-        selectionValue: String(row.selectionValue || row.label || "").trim(),
-      };
-    })
-    .filter(Boolean);
-
-const savePricesToAppsScript = async (prices) => {
-  await postToAppsScript("savePrices", {
-    sheetName: GOOGLE_APPS_SCRIPT_PRICES_SHEET,
-    prices: (Array.isArray(prices) ? prices : []).map((price) => ({
-      key: String(price.key || "").trim(),
-      label: String(price.label || "").trim(),
-      amount: Number(price.amount || 0),
-      category: String(price.category || "misc").trim(),
-      unit: String(price.unit || "night").trim(),
-      bookingOption: Boolean(price.bookingOption),
-      selectionValue: String(price.selectionValue || price.label || "").trim(),
+const loadPitches = async () => {
+  const pitches = await repo.listPitches();
+  if (pitches.length === 0) return defaultPitches();
+  return sortPitches(
+    pitches.map((pitch) => ({
+      id: pitch.id,
+      zone: normalizePitchZone(pitch.zone || pitch.zoneLabel),
+      zoneLabel: pitch.zoneLabel || zoneLabelForZone(normalizePitchZone(pitch.zone)),
+      number: Number(pitch.number || 0),
+      status: parsePitchStatus(pitch.status),
+      active: pitch.active !== false,
     })),
+  );
+};
+
+// Verfügbarkeit: Grundstatus des Stellplatzes + alle Belegungen im Zeitraum
+// (eingecheckte Gäste, bestätigte Buchungen, manuelle Sperren).
+const loadOccupancyEvents = async () => {
+  const [guests, bookings, blocks] = await Promise.all([
+    repo.listGuests(),
+    repo.listConfirmedBookings(),
+    repo.listBlocks(),
+  ]);
+  const events = [];
+  guests.forEach((guest) => {
+    events.push({
+      zone: normalizePitchZone(guest.stellplatzZone || guest.stellplatz),
+      number: Number(guest.stellplatznummer || 0),
+      status: "occupied",
+      from: guest.arrival,
+      to: guest.departure,
+    });
+  });
+  bookings.forEach((booking) => {
+    const preferred = parsePreferredPitch(booking.preferredPitch);
+    events.push({
+      zone: normalizePitchZone(booking.preferredPitchZone || preferred.label),
+      number: Number(booking.preferredPitchNumber || preferred.number || 0),
+      status: "reserved",
+      from: booking.arrival,
+      to: booking.departure,
+    });
+  });
+  blocks.forEach((block) => {
+    events.push({
+      zone: normalizePitchZone(block.zone),
+      number: Number(block.number || 0),
+      status: parsePitchStatus(block.status),
+      from: block.from,
+      to: block.to,
+    });
+  });
+  return events.filter((event) => event.zone && event.number);
+};
+
+const resolvePitchAvailability = async (pitches, selectedRange = {}) => {
+  if (!hasValidSelectedRange(selectedRange.arrival, selectedRange.departure)) {
+    return pitches;
+  }
+
+  let events = [];
+  try {
+    events = await loadOccupancyEvents();
+  } catch (error) {
+    console.error("Belegung konnte nicht geladen werden.", error);
+    return pitches;
+  }
+
+  const statusRank = { free: 0, reserved: 1, occupied: 2 };
+  return pitches.map((pitch) => {
+    const key = `${normalizePitchZone(pitch.zone)}:${Number(pitch.number)}`;
+    const status = events
+      .filter((event) => `${event.zone}:${event.number}` === key)
+      .filter((event) => rangesOverlap(selectedRange.arrival, selectedRange.departure, event.from, event.to))
+      .reduce((current, event) => (statusRank[event.status] > statusRank[current] ? event.status : current), pitch.status || "free");
+    return { ...pitch, status };
   });
 };
 
-const syncStorePricesFromAppsScript = async (store) => {
-  const config = appsScriptConfig();
+// ─── Anfragen ────────────────────────────────────────────────────────────────
 
-  if (!config.enabled) {
-    return store;
-  }
+const INQUIRY_STATUSES = ["new", "confirmed", "cancelled", "done"];
 
-  try {
-    const data = await getFromAppsScript("prices", {
-      sheetName: GOOGLE_APPS_SCRIPT_PRICES_SHEET,
-    });
-    const remotePrices = parsePricesRowsFromAppsScript(data?.rows);
-
-    if (remotePrices.length > 0) {
-      const nextSerialized = JSON.stringify(remotePrices);
-      const currentSerialized = JSON.stringify(store.prices || []);
-      if (nextSerialized !== currentSerialized) {
-        store.prices = remotePrices;
-        writeStore(store);
-      }
-    }
-
-    return store;
-  } catch (error) {
-    console.error("Preise konnten nicht aus Google Sheets gelesen werden.", error);
-    return store;
-  }
+const normalizeInquiryStatus = (status) => {
+  const normalized = String(status || "").trim().toLowerCase();
+  return INQUIRY_STATUSES.includes(normalized) ? normalized : "new";
 };
 
-const ensureSpotsSeededInAppsScript = async (pitches) => {
-  const config = appsScriptConfig();
+// Für die Admin-Oberfläche: Felder ohne "type" wie bisher
+const toClientInquiry = ({ type, updatedAt, ...entry }) => ({
+  ...entry,
+  status: normalizeInquiryStatus(entry.status),
+});
 
-  if (!config.enabled) {
-    return;
-  }
-
-  try {
-    const existing = await getFromAppsScript("spots", {
-      sheetName: GOOGLE_APPS_SCRIPT_SPOTS_SHEET,
-    });
-
-    if (Array.isArray(existing?.rows) && existing.rows.length > 0) {
-      return;
-    }
-  } catch (error) {
-    console.error("Spots konnten vor dem Initial-Seed nicht gelesen werden.", error);
-  }
-
-  await syncPitchesToAppsScript(pitches);
-};
-
-const syncStoreSettingsFromAppsScript = async (store) => {
-  const config = appsScriptConfig();
-
-  if (!config.enabled) {
-    return store;
-  }
-
-  try {
-    const data = await getFromAppsScript("settings", {
-      sheetName: GOOGLE_APPS_SCRIPT_SETTINGS_SHEET,
-    });
-    const remoteSettings = parseSettingsRowsFromAppsScript(data?.rows);
-    let hasChanges = false;
-
-    ["bookingRecipientEmail", "bookingPhone", "senderName"].forEach((key) => {
-      if (remoteSettings[key] && remoteSettings[key] !== store.settings[key]) {
-        store.settings[key] = remoteSettings[key];
-        hasChanges = true;
-      }
-    });
-
-    if (remoteSettings.adminPassword) {
-      const adminUser = store.users.find((entry) => entry.role === "admin");
-      if (adminUser) {
-        adminUser.passwordHash = await bcrypt.hash(remoteSettings.adminPassword, 12);
-        hasChanges = true;
-      }
-    }
-
-    if (hasChanges) {
-      writeStore(store);
-    }
-
-    return store;
-  } catch (error) {
-    console.error("Einstellungen konnten nicht aus Google Sheets gelesen werden.", error);
-    return store;
-  }
-};
-
-const syncPitchesToAppsScript = async (pitches) => {
-  let datedRows = [];
-
-  try {
-    const existing = await getFromAppsScript("spots", {
-      sheetName: GOOGLE_APPS_SCRIPT_SPOTS_SHEET,
-    });
-    if (Array.isArray(existing?.rows)) {
-      datedRows = existing.rows
-        .filter((row) => normalizeDateOnly(row.von || row.from || "") || normalizeDateOnly(row.bis || row.to || ""))
-        .map((row) => ({
-          stellplatz: row.stellplatz || "",
-          stellplatznummer: row.stellplatznummer || "",
-          status: row.status || "0",
-          von: normalizeDateOnly(row.von || row.from || ""),
-          bis: normalizeDateOnly(row.bis || row.to || ""),
-        }));
-    }
-  } catch (error) {
-    console.error("Bestehende Spot-Zeiträume konnten nicht geladen werden.", error);
-  }
-
-  const baseRows = [...pitches]
-    .sort((a, b) => {
-      if (a.zoneLabel === b.zoneLabel) {
-        return Number(a.number || 0) - Number(b.number || 0);
-      }
-      return String(a.zoneLabel || "").localeCompare(String(b.zoneLabel || ""), "de");
-    })
-    .map((pitch) => ({
-      stellplatz: String(pitch.zoneLabel || pitch.zone || "Stellplatz"),
-      stellplatznummer: Number(pitch.number || 0),
-      status: "0",
-      von: "",
-      bis: "",
-    }));
-
-  const rows = [...baseRows, ...datedRows];
-
-  await postToAppsScript("spots", {
-    sheetName: GOOGLE_APPS_SCRIPT_SPOTS_SHEET,
-    rows,
-  });
-};
-
-const ensureAdminUser = async () => {
-  let store = await syncStoreSettingsFromAppsScript(loadStore());
-  store = await syncStorePricesFromAppsScript(store);
-
-  if (store.users.length > 0) {
-    return;
-  }
-
-  const passwordHash = await bcrypt.hash(store.settings.adminPassword || ADMIN_PASSWORD, 12);
-  store.users.push({
-    id: crypto.randomUUID(),
-    email: ADMIN_EMAIL,
-    passwordHash,
-    role: "admin",
-    createdAt: new Date().toISOString(),
-  });
-  writeStore(store);
-};
-
-const ensureVapidKeys = () => {
-  const store = loadStore();
-
-  if (store.settings.vapid.publicKey && store.settings.vapid.privateKey) {
-    return;
-  }
-
-  const vapidKeys = webPush.generateVAPIDKeys();
-  store.settings.vapid = vapidKeys;
-  writeStore(store);
-};
+// ─── Editierbare Seiten ──────────────────────────────────────────────────────
 
 const editableFileBySlug = (slug) => EDITABLE_FILES.find((entry) => entry.slug === slug);
 const normalizeLanguage = (value) => (String(value || "").trim().toLowerCase() === "en" ? "en" : "de");
-
-const pageStoreKey = (slug, language = "de") => `${normalizeLanguage(language)}:${slug}`;
-
-const readEditablePage = (slug, language = "de") => {
-  const entry = editableFileBySlug(slug);
-
-  if (!entry) {
-    return null;
+const templateCache = new Map();
+const readTemplate = (file) => {
+  if (!templateCache.has(file)) {
+    templateCache.set(file, fs.readFileSync(path.join(ROOT_DIR, file), "utf8"));
   }
-
-  const store = loadStore();
-  const key = pageStoreKey(slug, language);
-  const storedContent = store.pages && store.pages[key];
-
-  const content = storedContent || fs.readFileSync(path.join(ROOT_DIR, entry.file), "utf8");
-
-  return {
-    ...entry,
-    content,
-  };
+  return templateCache.get(file);
 };
 
-const writeEditablePage = (slug, content, language = "de") => {
+const readEditablePage = async (slug, language = "de") => {
   const entry = editableFileBySlug(slug);
-
-  if (!entry) {
-    return false;
-  }
-
-  const store = loadStore();
-  if (!store.pages) store.pages = {};
-  store.pages[pageStoreKey(slug, language)] = content;
-  writeStore(store);
-  return true;
+  if (!entry) return null;
+  const stored = await repo.getPage(slug, normalizeLanguage(language));
+  return { ...entry, content: stored || readTemplate(entry.file) };
 };
 
-const publicPageContent = (file, language = "de") => {
+const publicPageContent = async (file, language = "de") => {
   const entry = EDITABLE_FILES.find((e) => e.file === file);
-
   if (entry) {
-    const store = loadStore();
-    const key = pageStoreKey(entry.slug, language);
-    if (store.pages && store.pages[key]) {
-      return store.pages[key];
+    try {
+      const stored = await repo.getPage(entry.slug, normalizeLanguage(language));
+      if (stored) return stored;
+    } catch (error) {
+      console.error("Seiteninhalt konnte nicht geladen werden, Vorlage wird genutzt.", error);
     }
   }
-
-  return fs.readFileSync(path.join(ROOT_DIR, file), "utf8");
+  return readTemplate(file);
 };
 
-const publicBootstrap = (store, pitches = store.pitches.filter((pitch) => pitch.active)) => ({
-  settings: {
-    siteName: store.settings.siteName,
-    bookingPhone: store.settings.bookingPhone,
-    bookingRecipientEmail: store.settings.bookingRecipientEmail,
-  },
-  prices: store.prices,
-  pitches,
-});
+// ─── Web Push ────────────────────────────────────────────────────────────────
 
-const authUser = (req) => {
-  if (!req.session.userId) {
-    return null;
+let vapidKeysPromise = null;
+const getVapidKeys = () => {
+  if (!vapidKeysPromise) {
+    vapidKeysPromise = (async () => {
+      if (VAPID_PUBLIC_KEY && VAPID_PRIVATE_KEY) {
+        return { publicKey: VAPID_PUBLIC_KEY, privateKey: VAPID_PRIVATE_KEY };
+      }
+      const stored = await repo.getVapidKeys();
+      if (stored && stored.publicKey && stored.privateKey) return stored;
+      const generated = webPush.generateVAPIDKeys();
+      await repo.saveVapidKeys(generated);
+      return generated;
+    })().catch((error) => {
+      vapidKeysPromise = null;
+      throw error;
+    });
   }
-
-  const store = loadStore();
-  return store.users.find((user) => user.id === req.session.userId) || null;
-};
-
-const requireAuth = (req, res, next) => {
-  const user = authUser(req);
-
-  if (!user) {
-    res.status(401).json({ error: "Nicht angemeldet." });
-    return;
-  }
-
-  req.user = user;
-  next();
-};
-
-const configureWebPush = (store) => {
-  if (store.settings.vapid.publicKey && store.settings.vapid.privateKey) {
-    webPush.setVapidDetails(
-      `mailto:${store.settings.bookingRecipientEmail || "admin@hiasenhof.local"}`,
-      store.settings.vapid.publicKey,
-      store.settings.vapid.privateKey,
-    );
-  }
+  return vapidKeysPromise;
 };
 
 const sendPushNotification = async (title, body) => {
-  const store = loadStore();
-  configureWebPush(store);
+  const subscriptions = await repo.listPushSubscriptions();
+  if (subscriptions.length === 0) return;
 
-  if (!store.pushSubscriptions || store.pushSubscriptions.length === 0) {
-    return;
-  }
+  const [keys, settings] = await Promise.all([getVapidKeys(), loadSettings()]);
+  webPush.setVapidDetails(`mailto:${settings.bookingRecipientEmail || "admin@hiasenhof.local"}`, keys.publicKey, keys.privateKey);
 
   const payload = JSON.stringify({ title, body, url: "/admin/" });
-
-  const results = await Promise.allSettled(
-    store.pushSubscriptions.map((subscription) =>
-      webPush.sendNotification(subscription.subscription, payload),
-    ),
+  await Promise.all(
+    subscriptions.map(async (entry) => {
+      try {
+        await webPush.sendNotification(entry.subscription, payload);
+      } catch (error) {
+        if (error && (error.statusCode === 404 || error.statusCode === 410)) {
+          await repo.deletePushSubscription(entry.id).catch(() => {});
+        }
+      }
+    }),
   );
-
-  const validSubscriptions = store.pushSubscriptions.filter((subscription, index) => {
-    const result = results[index];
-    if (result.status === "fulfilled") return true;
-    const statusCode = result.reason && result.reason.statusCode;
-    return statusCode !== 404 && statusCode !== 410;
-  });
-
-  if (validSubscriptions.length !== store.pushSubscriptions.length) {
-    store.pushSubscriptions = validSubscriptions;
-    writeStore(store);
-  }
 };
+
+// ─── E-Mail via Resend ───────────────────────────────────────────────────────
 
 const isResendConfigured = () => Boolean(RESEND_API_KEY && RESEND_FROM_EMAIL);
 
 const sendResendEmail = async ({ subject, text, replyTo, to }) => {
-  const store = await syncStoreSettingsFromAppsScript(loadStore());
-  const senderName = String(store.settings.senderName || RESEND_FROM_NAME || "Camping").trim();
+  const settings = await loadSettings();
+  const senderName = String(settings.senderName || RESEND_FROM_NAME || "Camping").trim();
   const recipients = Array.isArray(to)
     ? to.map((entry) => String(entry || "").trim()).filter(Boolean)
-    : [String(to || store.settings.bookingRecipientEmail || "").trim()].filter(Boolean);
+    : [String(to || settings.bookingRecipientEmail || "").trim()].filter(Boolean);
 
   if (recipients.length === 0) {
     throw new Error("Keine Empfänger-E-Mail für Anfragen hinterlegt.");
@@ -1293,22 +679,12 @@ const rateLimit = (maxRequests, windowMs = 60000) => (req, res, next) => {
   next();
 };
 
+
 const ALLOWED_IMAGE_MIMETYPES = ["image/jpeg", "image/png", "image/gif", "image/webp", "image/avif"];
 const ALLOWED_IMAGE_EXTENSIONS = [".jpg", ".jpeg", ".png", ".gif", ".webp", ".avif"];
 
-const uploadStorage = multer.diskStorage({
-  destination: (_req, _file, callback) => {
-    callback(null, UPLOADS_DIR);
-  },
-  filename: (_req, file, callback) => {
-    const extension = path.extname(file.originalname).toLowerCase();
-    const fileName = `${Date.now()}-${crypto.randomUUID()}${extension}`;
-    callback(null, fileName);
-  },
-});
-
 const upload = multer({
-  storage: uploadStorage,
+  storage: multer.memoryStorage(),
   limits: { fileSize: 5 * 1024 * 1024 },
   fileFilter: (_req, file, callback) => {
     const ext = path.extname(file.originalname).toLowerCase();
@@ -1319,7 +695,87 @@ const upload = multer({
     callback(null, true);
   },
 });
+
+// Lokaler Fallback, falls kein Bucket konfiguriert ist (nur Entwicklung)
+const LOCAL_UPLOADS_DIR = path.join(ROOT_DIR, "uploads");
+const UPLOAD_PREFIX = "uploads/";
+
+const saveUpload = async (file) => {
+  const extension = path.extname(file.originalname).toLowerCase();
+  const fileName = `${Date.now()}-${crypto.randomUUID()}${extension}`;
+  if (bucket) {
+    await bucket.file(`${UPLOAD_PREFIX}${fileName}`).save(file.buffer, {
+      contentType: file.mimetype,
+      resumable: false,
+      metadata: { cacheControl: "public, max-age=31536000, immutable" },
+    });
+  } else {
+    fs.mkdirSync(LOCAL_UPLOADS_DIR, { recursive: true });
+    fs.writeFileSync(path.join(LOCAL_UPLOADS_DIR, fileName), file.buffer);
+  }
+  return fileName;
+};
+
+// ─── Auth ────────────────────────────────────────────────────────────────────
+
+const parseCookies = (header) =>
+  String(header || "")
+    .split(";")
+    .map((part) => part.trim())
+    .filter(Boolean)
+    .reduce((acc, part) => {
+      const index = part.indexOf("=");
+      if (index > 0) {
+        try {
+          acc[part.slice(0, index)] = decodeURIComponent(part.slice(index + 1));
+        } catch {
+          /* ungültiges Cookie ignorieren */
+        }
+      }
+      return acc;
+    }, {});
+
+const sessionToken = (req) => parseCookies(req.headers.cookie)[SESSION_COOKIE_NAME] || "";
+
+const setSessionCookie = (res, token) => {
+  res.cookie(SESSION_COOKIE_NAME, token, {
+    httpOnly: true,
+    sameSite: "lax",
+    secure: SESSION_COOKIE_SECURE,
+    maxAge: authService.SESSION_MS,
+    path: "/",
+  });
+};
+
+const clearSessionCookie = (res) => {
+  res.clearCookie(SESSION_COOKIE_NAME, { httpOnly: true, sameSite: "lax", secure: SESSION_COOKIE_SECURE, path: "/" });
+};
+
+const asyncRoute = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
+
+const requireAuth = asyncRoute(async (req, res, next) => {
+  const user = await authService.verifySession(sessionToken(req));
+  if (!user) {
+    res.status(401).json({ error: "Nicht angemeldet." });
+    return;
+  }
+  req.user = user;
+  next();
+});
+
+const sendAuthError = (res, error, fallback) => {
+  if (error instanceof authService.AuthError) {
+    res.status(error.status).json({ error: error.message });
+    return;
+  }
+  console.error(fallback, error);
+  res.status(500).json({ error: fallback });
+};
+
+// ─── Express ─────────────────────────────────────────────────────────────────
+
 const app = express();
+app.disable("x-powered-by");
 
 if (TRUST_PROXY > 0) {
   app.set("trust proxy", TRUST_PROXY);
@@ -1327,55 +783,83 @@ if (TRUST_PROXY > 0) {
 
 app.use(express.json({ limit: "5mb" }));
 app.use(express.urlencoded({ extended: true }));
-app.use(
-  session({
-    secret: SESSION_SECRET,
-    resave: false,
-    saveUninitialized: false,
-    cookie: {
-      httpOnly: true,
-      sameSite: "lax",
-      secure: SESSION_COOKIE_SECURE,
-      maxAge: 1000 * 60 * 60 * 12,
-    },
-  }),
-);
+
+app.get("/health", (_req, res) => res.json({ ok: true }));
 
 app.use("/assets", express.static(path.join(ROOT_DIR, "assets")));
-app.use("/uploads", express.static(UPLOADS_DIR));
 app.use("/admin", express.static(ADMIN_DIR));
 
-app.get("/api/public/bootstrap", async (req, res) => {
-  let store = await syncStoreSettingsFromAppsScript(loadStore());
-  store = await syncStorePricesFromAppsScript(store);
-  const pitches = await resolvePitchesWithRemoteStatus(store.pitches.filter((pitch) => pitch.active), {
+app.get("/uploads/:file", asyncRoute(async (req, res) => {
+  const fileName = path.basename(String(req.params.file || ""));
+  if (!fileName || fileName.startsWith(".")) {
+    res.status(404).end();
+    return;
+  }
+  if (!bucket) {
+    res.sendFile(path.join(LOCAL_UPLOADS_DIR, fileName), (error) => {
+      if (error) res.status(404).end();
+    });
+    return;
+  }
+  const file = bucket.file(`${UPLOAD_PREFIX}${fileName}`);
+  const [exists] = await file.exists();
+  if (!exists) {
+    res.status(404).end();
+    return;
+  }
+  const [metadata] = await file.getMetadata();
+  res.setHeader("Content-Type", metadata.contentType || "application/octet-stream");
+  res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
+  file.createReadStream()
+    .on("error", () => res.destroy())
+    .pipe(res);
+}));
+
+// ─── Öffentliche API ─────────────────────────────────────────────────────────
+
+app.get("/api/public/bootstrap", asyncRoute(async (req, res) => {
+  const [settings, prices, pitches] = await Promise.all([loadSettings(), loadPrices(), loadPitches()]);
+  const resolved = await resolvePitchAvailability(pitches.filter((pitch) => pitch.active), {
     arrival: String(req.query.arrival || "").trim(),
     departure: String(req.query.departure || "").trim(),
   });
-  res.json(publicBootstrap(store, pitches));
-});
+  res.json({
+    settings: {
+      siteName: settings.siteName,
+      bookingPhone: settings.bookingPhone,
+      bookingRecipientEmail: settings.bookingRecipientEmail,
+    },
+    prices,
+    pitches: resolved,
+  });
+}));
 
-app.post("/api/public/bookings", rateLimit(10), async (req, res) => {
-  const store = loadStore();
+app.post("/api/public/bookings", rateLimit(10), asyncRoute(async (req, res) => {
+  const body = req.body || {};
+  const preferredPitch = String(body.preferredPitch || "").trim();
+  const parsedPitch = parsePreferredPitch(preferredPitch);
   const booking = {
     id: crypto.randomUUID(),
+    type: "booking",
     status: "new",
     createdAt: new Date().toISOString(),
-    name: String(req.body.name || "").trim(),
-    street: String(req.body.street || "").trim(),
-    city: String(req.body.city || "").trim(),
-    country: String(req.body.country || "").trim(),
-    email: String(req.body.email || "").trim(),
-    phone: String(req.body.phone || "").trim(),
-    arrival: String(req.body.arrival || "").trim(),
-    departure: String(req.body.departure || "").trim(),
-    preferredPitch: String(req.body.preferredPitch || "").trim(),
-    pitchTypes: Array.isArray(req.body.pitchTypes) ? req.body.pitchTypes : [],
-    adults: Number(req.body.adults || 0),
-    children: Number(req.body.children || 0),
-    childrenAge: String(req.body.childrenAge || "").trim(),
-    estimatedTotal: String(req.body.estimatedTotal || "").trim(),
-    message: String(req.body.message || "").trim(),
+    name: String(body.name || "").trim(),
+    street: String(body.street || "").trim(),
+    city: String(body.city || "").trim(),
+    country: String(body.country || "").trim(),
+    email: String(body.email || "").trim(),
+    phone: String(body.phone || "").trim(),
+    arrival: normalizeDateOnly(body.arrival),
+    departure: normalizeDateOnly(body.departure),
+    preferredPitch,
+    preferredPitchZone: parsedPitch.number ? parsedPitch.label : "",
+    preferredPitchNumber: Number(parsedPitch.number || 0),
+    pitchTypes: Array.isArray(body.pitchTypes) ? body.pitchTypes.map((entry) => String(entry).trim()).filter(Boolean).slice(0, 20) : [],
+    adults: Number(body.adults || 0),
+    children: Number(body.children || 0),
+    childrenAge: String(body.childrenAge || "").trim(),
+    estimatedTotal: String(body.estimatedTotal || "").trim(),
+    message: String(body.message || "").trim().slice(0, 5000),
   };
 
   const missing = ["name", "street", "city", "country", "email", "phone", "arrival", "departure"].filter(
@@ -1387,13 +871,7 @@ app.post("/api/public/bookings", rateLimit(10), async (req, res) => {
     return;
   }
 
-  store.bookings.unshift(booking);
-  writeStore(store);
-
-  // Fire-and-forget: Sheets-Sync ist nicht-kritisch, Buchung lokal bereits gespeichert
-  syncBookingToAppsScript(booking).catch((error) => {
-    console.error("Google Sheets Sync für Buchung fehlgeschlagen.", error);
-  });
+  await repo.createInquiry(booking);
 
   try {
     await sendPushNotification(
@@ -1411,20 +889,20 @@ app.post("/api/public/bookings", rateLimit(10), async (req, res) => {
   }
 
   res.json({ ok: true, bookingId: booking.id });
-});
+}));
 
-
-app.post("/api/public/contact", rateLimit(10), async (req, res) => {
-  const store = loadStore();
+app.post("/api/public/contact", rateLimit(10), asyncRoute(async (req, res) => {
+  const body = req.body || {};
   const contactRequest = {
     id: crypto.randomUUID(),
+    type: "contact",
     status: "new",
     createdAt: new Date().toISOString(),
-    name: String(req.body.name || "").trim(),
-    email: String(req.body.email || "").trim(),
-    phone: String(req.body.phone || "").trim(),
-    subject: String(req.body.subject || "").trim(),
-    message: String(req.body.message || "").trim(),
+    name: String(body.name || "").trim(),
+    email: String(body.email || "").trim(),
+    phone: String(body.phone || "").trim(),
+    subject: String(body.subject || "").trim(),
+    message: String(body.message || "").trim().slice(0, 5000),
   };
 
   const missing = ["name", "email", "message"].filter((key) => !contactRequest[key]);
@@ -1434,13 +912,7 @@ app.post("/api/public/contact", rateLimit(10), async (req, res) => {
     return;
   }
 
-  store.contactRequests.unshift(contactRequest);
-  writeStore(store);
-
-  // Fire-and-forget: Sheets-Sync ist nicht-kritisch, Anfrage lokal bereits gespeichert
-  syncContactRequestToAppsScript(contactRequest).catch((error) => {
-    console.error("Google Sheets Sync für Kontaktanfrage fehlgeschlagen.", error);
-  });
+  await repo.createInquiry(contactRequest);
 
   try {
     await sendPushNotification(
@@ -1458,349 +930,228 @@ app.post("/api/public/contact", rateLimit(10), async (req, res) => {
   }
 
   res.json({ ok: true, contactRequestId: contactRequest.id });
-});
+}));
 
-app.post("/api/auth/login", rateLimit(20), async (req, res) => {
-  const { email, password } = req.body;
-  const normalizedLogin = String(email || "").trim().toLowerCase();
-  const store = await syncStoreSettingsFromAppsScript(loadStore());
-  const user =
-    store.users.find((entry) => entry.email.toLowerCase() === normalizedLogin) ||
-    (normalizedLogin === "admin" ? store.users.find((entry) => entry.role === "admin") || null : null);
+// ─── Auth-Routen ─────────────────────────────────────────────────────────────
 
-  if (!user) {
-    res.status(401).json({ error: "Ungültige Zugangsdaten." });
+app.post("/api/auth/login", async (req, res) => {
+  const { email, password } = req.body || {};
+  const login = String(email || "").trim();
+  if (!login || !password) {
+    res.status(400).json({ error: "E-Mail und Passwort sind erforderlich." });
     return;
   }
-
-  const isValid = await bcrypt.compare(String(password || ""), user.passwordHash);
-
-  if (!isValid) {
-    res.status(401).json({ error: "Ungültige Zugangsdaten." });
-    return;
+  const resolvedEmail = !login.includes("@") && login.toLowerCase() === "admin" && ADMIN_EMAIL ? ADMIN_EMAIL : login;
+  try {
+    const { token, user } = await authService.login(resolvedEmail, password);
+    setSessionCookie(res, token);
+    res.json({ ok: true, user });
+  } catch (error) {
+    if (error instanceof authService.AuthError && error.status === 401) {
+      res.status(401).json({ error: "Ungültige Zugangsdaten." });
+      return;
+    }
+    sendAuthError(res, error, "Anmeldung fehlgeschlagen.");
   }
-
-  req.session.userId = user.id;
-  res.json({ ok: true, user: { id: user.id, email: user.email, role: user.role } });
 });
 
-app.post("/api/auth/logout", (req, res) => {
-  req.session.destroy(() => {
-    res.json({ ok: true });
-  });
+app.post("/api/auth/logout", (_req, res) => {
+  clearSessionCookie(res);
+  res.json({ ok: true });
 });
 
-app.get("/api/auth/session", (req, res) => {
-  const user = authUser(req);
-
+app.get("/api/auth/session", asyncRoute(async (req, res) => {
+  const user = await authService.verifySession(sessionToken(req));
   if (!user) {
     res.json({ user: null });
     return;
   }
-
-  const store = loadStore();
-  res.json({
-    user: { id: user.id, email: user.email, role: user.role },
-    vapidPublicKey: store.settings.vapid.publicKey,
-  });
-});
-
-app.get("/api/admin/bootstrap", requireAuth, async (_req, res) => {
-  let store = await syncStoreSettingsFromAppsScript(loadStore());
-  store = await syncStorePricesFromAppsScript(store);
-  const pitches = await resolvePitchesWithRemoteStatus(store.pitches);
-  const remoteInquiries = await getInquiriesFromAppsScript();
-  const bookings =
-    Array.isArray(remoteInquiries)
-      ? remoteInquiries.filter((entry) => entry.type === "booking").map(({ type, ...entry }) => entry)
-      : store.bookings;
-  const contactRequests =
-    Array.isArray(remoteInquiries)
-      ? remoteInquiries.filter((entry) => entry.type === "contact").map(({ type, ...entry }) => entry)
-      : store.contactRequests;
-  res.json({
-    user: { id: _req.user.id, email: _req.user.email, role: _req.user.role },
-    settings: store.settings,
-    prices: store.prices,
-    pitches,
-    bookings,
-    contactRequests,
-    users: store.users.map(({ passwordHash, ...user }) => user),
-    editablePages: EDITABLE_FILES.map(({ slug, label, file }) => ({ slug, label, file })),
-    vapidPublicKey: store.settings.vapid.publicKey,
-  });
-});
-
-app.put("/api/admin/settings", requireAuth, async (req, res) => {
-  const store = loadStore();
-  const incoming = req.body || {};
-  const nextAdminPassword = String(incoming.adminPassword || "").trim();
-
-  // adminPassword nur temporär für den Hash-Update verwenden, nie im Klartext speichern
-  const settingsToSave = { ...incoming };
-  delete settingsToSave.adminPassword;
-
-  store.settings = {
-    ...store.settings,
-    ...settingsToSave,
-    vapid: {
-      ...store.settings.vapid,
-      ...(incoming.vapid || {}),
-    },
-  };
-
-  if (nextAdminPassword) {
-    const adminUser = store.users.find((entry) => entry.role === "admin");
-    if (adminUser) {
-      adminUser.passwordHash = await bcrypt.hash(nextAdminPassword, 12);
-    }
-  }
-
-  writeStore(store);
-  try {
-    await saveSettingsToAppsScript(store.settings);
-  } catch (error) {
-    res.status(500).json({ error: error.message || "Einstellungen konnten nicht in Google Sheets gespeichert werden." });
-    return;
-  }
-  res.json({ ok: true, settings: store.settings });
-});
+  const keys = await getVapidKeys().catch(() => null);
+  res.json({ user, vapidPublicKey: keys ? keys.publicKey : "" });
+}));
 
 app.patch("/api/admin/account/password", requireAuth, async (req, res) => {
-  const currentPassword = String(req.body.currentPassword || "");
-  const newPassword = String(req.body.newPassword || "");
+  const currentPassword = String((req.body || {}).currentPassword || "");
+  const newPassword = String((req.body || {}).newPassword || "");
 
   if (!currentPassword || !newPassword) {
     res.status(400).json({ error: "Aktuelles Passwort und neues Passwort sind erforderlich." });
     return;
   }
 
-  if (newPassword.length < 6) {
-    res.status(400).json({ error: "Das neue Passwort muss mindestens 6 Zeichen lang sein." });
-    return;
-  }
-
-  const store = loadStore();
-  const userIndex = store.users.findIndex((entry) => entry.id === req.user.id);
-
-  if (userIndex === -1) {
-    res.status(404).json({ error: "Benutzer nicht gefunden." });
-    return;
-  }
-
-  const isValid = await bcrypt.compare(currentPassword, store.users[userIndex].passwordHash);
-
-  if (!isValid) {
-    res.status(401).json({ error: "Das aktuelle Passwort ist nicht korrekt." });
-    return;
-  }
-
-  store.users[userIndex] = {
-    ...store.users[userIndex],
-    passwordHash: await bcrypt.hash(newPassword, 12),
-    updatedAt: new Date().toISOString(),
-  };
-
-  writeStore(store);
   try {
-    await saveSettingsToAppsScript(store.settings);
+    const { token } = await authService.changePassword(req.user, currentPassword, newPassword);
+    setSessionCookie(res, token);
+    res.json({ ok: true });
   } catch (error) {
-    res.status(500).json({ error: error.message || "Passwort konnte nicht in Google Sheets gespeichert werden." });
-    return;
+    sendAuthError(res, error, "Passwort konnte nicht geändert werden.");
   }
-  res.json({ ok: true });
 });
 
-app.put("/api/admin/prices", requireAuth, (req, res) => {
-  const store = loadStore();
-  const prices = Array.isArray(req.body.prices) ? req.body.prices : [];
+// ─── Admin-API ───────────────────────────────────────────────────────────────
 
-  store.prices = prices.map((price) => ({
-    key: String(price.key || crypto.randomUUID()),
-    label: String(price.label || "").trim(),
-    amount: Number(price.amount || 0),
-    category: String(price.category || "misc"),
-    unit: String(price.unit || "night"),
-    bookingOption: Boolean(price.bookingOption),
-    selectionValue: String(price.selectionValue || price.label || price.key || "").trim(),
-  }));
+app.get("/api/admin/bootstrap", requireAuth, asyncRoute(async (req, res) => {
+  const [settings, prices, pitches, inquiries, users, keys] = await Promise.all([
+    loadSettings(),
+    loadPrices(),
+    loadPitches(),
+    repo.listInquiries(),
+    authService.listAdminUsers(),
+    getVapidKeys().catch(() => null),
+  ]);
+  res.json({
+    user: req.user,
+    settings,
+    prices,
+    pitches,
+    bookings: inquiries.filter((entry) => entry.type === "booking").map(toClientInquiry),
+    contactRequests: inquiries.filter((entry) => entry.type === "contact").map(toClientInquiry),
+    users,
+    editablePages: EDITABLE_FILES.map(({ slug, label, file }) => ({ slug, label, file })),
+    vapidPublicKey: keys ? keys.publicKey : "",
+  });
+}));
 
-  writeStore(store);
-  savePricesToAppsScript(store.prices)
-    .then(() => {
-      res.json({ ok: true, prices: store.prices });
+app.put("/api/admin/settings", requireAuth, asyncRoute(async (req, res) => {
+  const incoming = req.body || {};
+  const updates = {};
+  SETTING_KEYS.forEach((key) => {
+    if (incoming[key] !== undefined && incoming[key] !== null) {
+      updates[key] = String(incoming[key]).trim();
+    }
+  });
+  if (Object.keys(updates).length > 0) {
+    await repo.updateSettings(updates);
+  }
+  res.json({ ok: true, settings: await loadSettings() });
+}));
+
+app.put("/api/admin/prices", requireAuth, asyncRoute(async (req, res) => {
+  const incoming = Array.isArray((req.body || {}).prices) ? req.body.prices : [];
+  const seen = new Set();
+  const prices = incoming
+    .map((price) => ({
+      key: String(price.key || crypto.randomUUID()).replace(/\//g, "-").slice(0, 100),
+      label: String(price.label || "").trim(),
+      amount: Number(price.amount || 0),
+      category: String(price.category || "misc"),
+      unit: String(price.unit || "night"),
+      bookingOption: Boolean(price.bookingOption),
+      selectionValue: String(price.selectionValue || price.label || price.key || "").trim(),
+    }))
+    .filter((price) => {
+      if (!price.label || seen.has(price.key)) return false;
+      seen.add(price.key);
+      return true;
+    });
+
+  await repo.replacePrices(prices);
+  res.json({ ok: true, prices: await loadPrices() });
+}));
+
+app.put("/api/admin/pitches", requireAuth, asyncRoute(async (req, res) => {
+  const incoming = Array.isArray((req.body || {}).pitches) ? req.body.pitches : [];
+  const seen = new Set();
+  const pitches = incoming
+    .map((pitch) => {
+      const zone = normalizePitchZone(pitch.zone || pitch.zoneLabel) || "custom";
+      const number = Number(pitch.number || 0);
+      return {
+        id: String(pitch.id || `${zone}-${number}` || crypto.randomUUID()).replace(/\//g, "-"),
+        zone,
+        zoneLabel: String(pitch.zoneLabel || zoneLabelForZone(zone) || "Stellplatz"),
+        number,
+        status: ["free", "reserved", "occupied"].includes(pitch.status) ? pitch.status : "free",
+        active: Boolean(pitch.active),
+      };
     })
-    .catch((error) => {
-      res.status(500).json({ error: error.message || "Preise konnten nicht in Google Sheets gespeichert werden." });
+    .filter((pitch) => {
+      if (!pitch.number || seen.has(pitch.id)) return false;
+      seen.add(pitch.id);
+      return true;
     });
-});
 
-app.put("/api/admin/pitches", requireAuth, async (req, res) => {
-  const store = loadStore();
-  const pitches = Array.isArray(req.body.pitches) ? req.body.pitches : [];
+  await repo.replacePitches(pitches);
+  res.json({ ok: true, pitches: await loadPitches() });
+}));
 
-  store.pitches = pitches.map((pitch) => ({
-    id: String(pitch.id || crypto.randomUUID()),
-    zone: String(pitch.zone || "custom"),
-    zoneLabel: String(pitch.zoneLabel || pitch.zone || "Stellplatz"),
-    number: Number(pitch.number || 0),
-    status: ["free", "reserved", "occupied"].includes(pitch.status) ? pitch.status : "free",
-    active: Boolean(pitch.active),
-  }));
-
-  writeStore(store);
-
-  try {
-    await syncPitchesToAppsScript(store.pitches);
-  } catch (error) {
-    console.error("Google Sheets Sync für Stellplätze fehlgeschlagen.", error);
-    res.status(500).json({
-      error: "Die Stellplätze wurden lokal gespeichert, aber nicht in Google Sheets geschrieben.",
-    });
-    return;
-  }
-
-  res.json({ ok: true, pitches: store.pitches });
-});
-
-app.get("/api/admin/pages/:slug", requireAuth, (req, res) => {
-  const page = readEditablePage(req.params.slug, req.query.lang);
-
+app.get("/api/admin/pages/:slug", requireAuth, asyncRoute(async (req, res) => {
+  const page = await readEditablePage(req.params.slug, req.query.lang);
   if (!page) {
     res.status(404).json({ error: "Seite nicht gefunden." });
     return;
   }
-
   res.json(page);
-});
+}));
 
-app.put("/api/admin/pages/:slug", requireAuth, (req, res) => {
-  const content = String(req.body.content || "");
-  const success = writeEditablePage(req.params.slug, content, req.body.lang || req.query.lang);
-
-  if (!success) {
-    res.status(404).json({ error: "Seite nicht gefunden." });
-    return;
-  }
-
-  res.json({ ok: true });
-});
-
-app.delete("/api/admin/pages/:slug", requireAuth, (req, res) => {
+app.put("/api/admin/pages/:slug", requireAuth, asyncRoute(async (req, res) => {
   const entry = editableFileBySlug(req.params.slug);
-
   if (!entry) {
     res.status(404).json({ error: "Seite nicht gefunden." });
     return;
   }
+  const content = String((req.body || {}).content || "");
+  if (Buffer.byteLength(content, "utf8") > 900 * 1024) {
+    res.status(413).json({ error: "Seite ist zu groß (max. 900 KB)." });
+    return;
+  }
+  await repo.savePage(entry.slug, normalizeLanguage(req.body.lang || req.query.lang), content, req.user.email);
+  res.json({ ok: true });
+}));
 
+app.delete("/api/admin/pages/:slug", requireAuth, asyncRoute(async (req, res) => {
+  const entry = editableFileBySlug(req.params.slug);
+  if (!entry) {
+    res.status(404).json({ error: "Seite nicht gefunden." });
+    return;
+  }
   const lang = normalizeLanguage(req.query.lang);
-  const store = loadStore();
-  if (!store.pages) store.pages = {};
-  const key = pageStoreKey(req.params.slug, lang);
-  delete store.pages[key];
-  writeStore(store);
-
+  await repo.deletePage(entry.slug, lang);
   res.json({ ok: true, message: `Seite "${entry.label}" (${lang}) wurde auf die Basis-Vorlage zurückgesetzt.` });
-});
+}));
 
 app.post("/api/admin/users", requireAuth, async (req, res) => {
-  const store = loadStore();
-  const email = String(req.body.email || "").trim().toLowerCase();
-  const password = String(req.body.password || "");
-  const role = String(req.body.role || "editor");
+  const email = String((req.body || {}).email || "").trim().toLowerCase();
+  const password = String((req.body || {}).password || "");
+  const role = String((req.body || {}).role || "editor");
 
   if (!email || !password) {
     res.status(400).json({ error: "E-Mail und Passwort sind erforderlich." });
     return;
   }
 
-  if (password.length < 8) {
-    res.status(400).json({ error: "Das Passwort muss mindestens 8 Zeichen lang sein." });
+  try {
+    await authService.createAdminUser({ email, password, role });
+    res.json({ ok: true, users: await authService.listAdminUsers() });
+  } catch (error) {
+    sendAuthError(res, error, "Benutzer konnte nicht angelegt werden.");
+  }
+});
+
+const updateInquiryStatusRoute = (label) => asyncRoute(async (req, res) => {
+  const nextStatus = normalizeInquiryStatus((req.body || {}).status);
+  const ok = await repo.updateInquiry(req.params.id, { status: nextStatus });
+  if (!ok) {
+    res.status(404).json({ error: "Anfrage nicht gefunden." });
     return;
   }
-
-  if (store.users.some((user) => user.email === email)) {
-    res.status(409).json({ error: "Benutzer existiert bereits." });
-    return;
-  }
-
-  store.users.push({
-    id: crypto.randomUUID(),
-    email,
-    passwordHash: await bcrypt.hash(password, 12),
-    role,
-    createdAt: new Date().toISOString(),
-  });
-
-  writeStore(store);
-  res.json({ ok: true, users: store.users.map(({ passwordHash, ...user }) => user) });
+  res.json({ ok: true, [label]: { id: req.params.id, status: nextStatus } });
 });
 
-app.patch("/api/admin/bookings/:id", requireAuth, (req, res) => {
-  const store = loadStore();
-  const booking = store.bookings.find((entry) => entry.id === req.params.id);
-  const nextStatus = normalizeInquiryStatus(req.body.status);
+app.patch("/api/admin/bookings/:id", requireAuth, updateInquiryStatusRoute("booking"));
+app.patch("/api/admin/contact-requests/:id", requireAuth, updateInquiryStatusRoute("contactRequest"));
 
-  if (booking) {
-    booking.status = nextStatus;
-    writeStore(store);
-  }
-
-  updateInquiryStatusInAppsScript(req.params.id, nextStatus)
-    .then(() => {
-      res.json({ ok: true, booking: booking || { id: req.params.id, status: nextStatus } });
-    })
-    .catch((error) => {
-      res.status(500).json({ error: error.message || "Status konnte nicht gespeichert werden." });
-    });
-});
-
-app.patch("/api/admin/contact-requests/:id", requireAuth, (req, res) => {
-  const store = loadStore();
-  const contactRequest = store.contactRequests.find((entry) => entry.id === req.params.id);
-  const nextStatus = normalizeInquiryStatus(req.body.status);
-
-  if (contactRequest) {
-    contactRequest.status = nextStatus;
-    writeStore(store);
-  }
-
-  updateInquiryStatusInAppsScript(req.params.id, nextStatus)
-    .then(() => {
-      res.json({ ok: true, contactRequest: contactRequest || { id: req.params.id, status: nextStatus } });
-    })
-    .catch((error) => {
-      res.status(500).json({ error: error.message || "Status konnte nicht gespeichert werden." });
-    });
-});
-
-app.post("/api/admin/inquiries/:type/:id/reply", requireAuth, async (req, res) => {
-  const store = loadStore();
+app.post("/api/admin/inquiries/:type/:id/reply", requireAuth, asyncRoute(async (req, res) => {
   const inquiryType = String(req.params.type || "").trim().toLowerCase();
-  const message = String(req.body.message || "").trim();
+  const message = String((req.body || {}).message || "").trim();
 
   if (!message) {
     res.status(400).json({ error: "Bitte eine Antwort eingeben." });
     return;
   }
 
-  let source =
-    inquiryType === "booking"
-      ? store.bookings.find((entry) => entry.id === req.params.id)
-      : inquiryType === "contact"
-        ? store.contactRequests.find((entry) => entry.id === req.params.id)
-        : null;
-
-  if (!source) {
-    const remoteInquiries = await getInquiriesFromAppsScript();
-    source = remoteInquiries
-      .filter((entry) => entry.type === inquiryType)
-      .map(({ type, ...entry }) => entry)
-      .find((entry) => entry.id === req.params.id);
-  }
-
-  if (!source) {
+  const source = await repo.getInquiry(req.params.id);
+  if (!source || source.type !== inquiryType) {
     res.status(404).json({ error: "Anfrage nicht gefunden." });
     return;
   }
@@ -1811,40 +1162,25 @@ app.post("/api/admin/inquiries/:type/:id/reply", requireAuth, async (req, res) =
   }
 
   try {
-    await sendInquiryReplyViaResend({ ...source, type: inquiryType }, message);
+    await sendInquiryReplyViaResend(source, message);
   } catch (error) {
     res.status(500).json({ error: error.message || "Antwort konnte nicht versendet werden." });
     return;
   }
 
-  source.repliedAt = new Date().toISOString();
-  source.repliedBy = req.user.email;
-  source.status = "done";
-  writeStore(store);
-
-  // Fire-and-forget: Sheets status update is non-critical
-  updateInquiryStatusInAppsScript(req.params.id, "done").catch((error) => {
-    console.error("Status konnte nicht in Sheets aktualisiert werden:", error.message);
-  });
+  const updates = { repliedAt: new Date().toISOString(), repliedBy: req.user.email };
+  // Bestätigte/abgelehnte Buchungen behalten ihren Status
+  if (!["confirmed", "cancelled"].includes(source.status)) updates.status = "done";
+  await repo.updateInquiry(source.id, updates);
 
   res.json({ ok: true });
-});
+}));
 
-app.post("/api/admin/inquiries/booking/:id/confirm", requireAuth, async (req, res) => {
-  const store = loadStore();
-  const message = String(req.body.message || "").trim();
+app.post("/api/admin/inquiries/booking/:id/confirm", requireAuth, asyncRoute(async (req, res) => {
+  const message = String((req.body || {}).message || "").trim();
+  const source = await repo.getInquiry(req.params.id);
 
-  let source = store.bookings.find((entry) => entry.id === req.params.id);
-
-  if (!source) {
-    const remoteInquiries = await getInquiriesFromAppsScript();
-    source = remoteInquiries
-      ?.filter((entry) => entry.type === "booking")
-      .map(({ type, ...entry }) => entry)
-      .find((entry) => entry.id === req.params.id);
-  }
-
-  if (!source) {
+  if (!source || source.type !== "booking") {
     res.status(404).json({ error: "Buchungsanfrage nicht gefunden." });
     return;
   }
@@ -1870,83 +1206,46 @@ app.post("/api/admin/inquiries/booking/:id/confirm", requireAuth, async (req, re
 
   // Kritisch: E-Mail muss erfolgreich versendet werden
   try {
-    await sendInquiryReplyViaResend({ ...source, type: "booking" }, message);
+    await sendInquiryReplyViaResend(source, message);
   } catch (error) {
     res.status(500).json({ error: error.message || "Buchungsbestätigung konnte nicht versendet werden." });
     return;
   }
 
-  source.repliedAt = new Date().toISOString();
-  source.repliedBy = req.user.email;
-  source.status = "done";
-  source.confirmedAt = new Date().toISOString();
-
-  // Wenn Buchung aus Sheets kam (nicht lokal), lokal nachführen
-  const existsLocally = store.bookings.some((entry) => entry.id === source.id);
-  if (!existsLocally) {
-    store.bookings.unshift({ ...source });
-  }
-  writeStore(store);
-
-  // Sheets: Stellplatz als reserviert eintragen – Ergebnis in Response zurückgeben
-  let spotsWarning = null;
-  try {
-    await appendSpotReservationToAppsScript({
-      zoneLabel,
-      number: pitchNumber,
-      status: "reserved",
-      from: source.arrival,
-      to: source.departure,
-    });
-  } catch (error) {
-    console.error("Reservierung konnte nicht in Sheets eingetragen werden:", error.message);
-    spotsWarning = error.message || "Stellplatz konnte nicht in Google Sheets eingetragen werden.";
-  }
-
-  updateInquiryStatusInAppsScript(req.params.id, "done").catch((error) => {
-    console.error("Status konnte nicht in Sheets aktualisiert werden:", error.message);
+  // Status "confirmed" → Stellplatz gilt im Zeitraum automatisch als reserviert
+  // (Website-Verfügbarkeit und Camping-App lesen denselben Datensatz).
+  const nowIso = new Date().toISOString();
+  await repo.updateInquiry(source.id, {
+    status: "confirmed",
+    preferredPitchZone: zoneLabel,
+    preferredPitchNumber: pitchNumber,
+    repliedAt: nowIso,
+    repliedBy: req.user.email,
+    confirmedAt: nowIso,
   });
 
-  res.json({ ok: true, spotsWarning });
-});
+  res.json({ ok: true, spotsWarning: null });
+}));
 
-app.delete("/api/admin/inquiries/:type/:id", requireAuth, async (req, res) => {
-  const store = loadStore();
+app.delete("/api/admin/inquiries/:type/:id", requireAuth, asyncRoute(async (req, res) => {
   const inquiryType = String(req.params.type || "").trim().toLowerCase();
-  const collectionKey = inquiryType === "booking" ? "bookings" : inquiryType === "contact" ? "contactRequests" : null;
-
-  if (!collectionKey) {
+  if (!["booking", "contact"].includes(inquiryType)) {
     res.status(400).json({ error: "Ungültiger Anfragetyp." });
     return;
   }
 
-  const entryIndex = store[collectionKey].findIndex((entry) => entry.id === req.params.id);
-  const remoteInquiries = await getInquiriesFromAppsScript();
-  const existsRemotely = Array.isArray(remoteInquiries)
-    ? remoteInquiries.some((entry) => entry.type === inquiryType && entry.id === req.params.id)
-    : false;
-
-  if (entryIndex === -1 && !existsRemotely) {
+  const source = await repo.getInquiry(req.params.id);
+  if (!source || source.type !== inquiryType) {
     res.status(404).json({ error: "Anfrage nicht gefunden." });
     return;
   }
 
-  try {
-    await deleteInquiryFromAppsScript(req.params.id);
-  } catch (error) {
-    res.status(500).json({ error: error.message || "Anfrage konnte nicht aus Google Sheets gelöscht werden." });
-    return;
-  }
-
-  if (entryIndex !== -1) {
-    store[collectionKey].splice(entryIndex, 1);
-    writeStore(store);
-  }
+  await repo.deleteInquiry(source.id);
   res.json({ ok: true, id: req.params.id, type: inquiryType });
-});
+}));
 
-app.post("/api/admin/upload-image", requireAuth, (req, res) => {
-  upload.single("image")(req, res, (uploadError) => {
+app.post("/api/admin/upload-image", requireAuth, (req, res, next) => {
+  upload.single("image")(req, res, async (uploadError) => {
     if (uploadError) {
       res.status(400).json({ error: uploadError.message || "Upload fehlgeschlagen." });
       return;
@@ -1957,46 +1256,37 @@ app.post("/api/admin/upload-image", requireAuth, (req, res) => {
       return;
     }
 
-    res.json({
-      ok: true,
-      fileName: req.file.filename,
-      url: `/uploads/${req.file.filename}`,
-    });
+    try {
+      const fileName = await saveUpload(req.file);
+      res.json({ ok: true, fileName, url: `/uploads/${fileName}` });
+    } catch (error) {
+      next(error);
+    }
   });
 });
 
-app.post("/api/admin/push/subscribe", requireAuth, (req, res) => {
-  const store = loadStore();
-  const subscription = req.body.subscription;
+app.post("/api/admin/push/subscribe", requireAuth, asyncRoute(async (req, res) => {
+  const subscription = (req.body || {}).subscription;
 
   if (!subscription || !subscription.endpoint) {
     res.status(400).json({ error: "Ungültige Subscription." });
     return;
   }
 
-  const existing = store.pushSubscriptions.find((entry) => entry.subscription.endpoint === subscription.endpoint);
-
-  if (!existing) {
-    store.pushSubscriptions.push({
-      id: crypto.randomUUID(),
-      userId: req.user.id,
-      createdAt: new Date().toISOString(),
-      subscription,
-    });
-    writeStore(store);
-  }
-
+  await repo.savePushSubscription(req.user.id, subscription);
   res.json({ ok: true });
-});
+}));
+
+// ─── Seiten ──────────────────────────────────────────────────────────────────
 
 PUBLIC_HTML_FILES.forEach((file) => {
   const routes = file === "index.html" ? ["/", "/index.html"] : [`/${file}`];
   routes.forEach((route) => {
-    app.get(route, (req, res) => {
-      const content = publicPageContent(file, req.query.lang);
+    app.get(route, asyncRoute(async (req, res) => {
+      const content = await publicPageContent(file, req.query.lang);
       res.setHeader("Content-Type", "text/html; charset=utf-8");
       res.send(content);
-    });
+    }));
   });
 });
 
@@ -2012,38 +1302,20 @@ app.get("/admin/*", (_req, res) => {
   res.sendFile(path.join(ADMIN_DIR, "index.html"));
 });
 
-ensureDirectories();
+app.all("/api/*", (_req, res) => {
+  res.status(404).json({ error: "Nicht gefunden." });
+});
 
-Promise.resolve()
-  .then(ensureAdminUser)
-  .then(async () => {
-    try {
-      await saveSettingsToAppsScript(loadStore().settings);
-    } catch (error) {
-      console.error("Initialer Google Sheets Sync für Einstellungen fehlgeschlagen.", error);
-    }
-  })
-  .then(async () => {
-    try {
-      await savePricesToAppsScript(loadStore().prices);
-    } catch (error) {
-      console.error("Initialer Google Sheets Sync für Preise fehlgeschlagen.", error);
-    }
-  })
-  .then(ensureVapidKeys)
-  .then(async () => {
-    try {
-      await ensureSpotsSeededInAppsScript(loadStore().pitches);
-    } catch (error) {
-      console.error("Initialer Google Sheets Sync für Spots fehlgeschlagen.", error);
-    }
-  })
-  .then(() => {
-    app.listen(PORT, () => {
-      console.log(`Hiasenhof-Plattform läuft auf http://localhost:${PORT}`);
-    });
-  })
-  .catch((error) => {
-    console.error("Server konnte nicht gestartet werden.", error);
-    process.exit(1);
-  });
+// Zentrale Fehlerbehandlung
+// eslint-disable-next-line no-unused-vars
+app.use((error, _req, res, _next) => {
+  console.error("Fehler:", error);
+  if (res.headersSent) return;
+  res.status(500).json({ error: "Interner Fehler." });
+});
+
+app.listen(PORT, () => {
+  console.log(`Hiasenhof-Plattform läuft auf http://localhost:${PORT}`);
+  console.log(`  Firestore: Projekt ${projectId || "(ADC)"} · Datenbank ${databaseId || "(default)"}`);
+  console.log(`  Uploads: ${bucket ? `gs://${bucket.name}/${UPLOAD_PREFIX}` : LOCAL_UPLOADS_DIR + " (lokal)"}`);
+});

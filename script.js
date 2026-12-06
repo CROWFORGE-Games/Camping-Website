@@ -58,7 +58,6 @@ const defaultBootstrap = {
     bookingPhone: "+43 664 885 305 24",
     bookingRecipientEmail: "info@hiasenhof-thiersee.at",
     senderName: "Camping",
-    adminPassword: "admin",
   },
   prices: [
     { key: "adult", label: "Erwachsener ab 15 Jahre", amount: 7.5, category: "person", unit: "night" },
@@ -3004,10 +3003,6 @@ const initPublicEditor = async () => {
         body: JSON.stringify({ currentPassword, newPassword }),
       });
 
-      bootstrapData.settings = {
-        ...bootstrapData.settings,
-        adminPassword: newPassword,
-      };
       clearPasswordInputs();
       if (status) {
         status.textContent = "Admin-Passwort gespeichert.";

@@ -3,5 +3,6 @@ data/
 uploads/
 .env
 npm-debug.log*
+*-debug.log
 .playwright-cli/
 deploy/google-cloud/cloudrun.env.generated.yaml
