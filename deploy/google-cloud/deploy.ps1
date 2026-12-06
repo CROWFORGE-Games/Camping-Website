@@ -13,10 +13,13 @@ param(
   [string]$AdminEmail = "",
   [string]$BookingRecipientEmail = "info@hiasenhof-thiersee.at",
   [string]$BookingPhone = "+43 664 885 305 24",
-  [string]$ResendFromEmail = "",
-  [string]$ResendFromName = "Hiasen Hof",
-  # Name eines bestehenden Secrets im Secret Manager mit dem Resend-API-Key (optional)
-  [string]$ResendApiKeySecret = ""
+  # E-Mail per SMTP über das Postfach beim Hoster (all-inkl: Server aus der KAS-Übersicht des Postfachs)
+  [string]$SmtpHost = "",
+  [string]$SmtpPort = "465",
+  [string]$SmtpUser = "",
+  [string]$MailFromName = "Hiasen Hof",
+  # Name eines bestehenden Secrets im Secret Manager mit dem Postfach-Passwort (optional)
+  [string]$SmtpPasswordSecret = ""
 )
 
 $ErrorActionPreference = "Stop"
@@ -45,7 +48,7 @@ if (-not $bucketExists) {
 gcloud storage buckets add-iam-policy-binding "gs://$BucketName" `
   --member="serviceAccount:$ServiceAccountEmail" --role="roles/storage.objectAdmin" | Out-Null
 
-# Nur diese Variablen setzen/aktualisieren – bereits gesetzte (z. B. RESEND_API_KEY) bleiben erhalten.
+# Nur diese Variablen setzen/aktualisieren – bereits gesetzte (z. B. SMTP_PASS) bleiben erhalten.
 $envVars = @(
   "NODE_ENV=production",
   "TRUST_PROXY=1",
@@ -57,10 +60,12 @@ $envVars = @(
   "ADMIN_EMAIL=$AdminEmail",
   "BOOKING_RECIPIENT_EMAIL=$BookingRecipientEmail",
   "BOOKING_PHONE=$BookingPhone",
-  "RESEND_FROM_EMAIL=$ResendFromEmail",
-  "RESEND_FROM_NAME=$ResendFromName"
+  "SMTP_HOST=$SmtpHost",
+  "SMTP_PORT=$SmtpPort",
+  "SMTP_USER=$SmtpUser",
+  "MAIL_FROM_NAME=$MailFromName"
 )
-# Leere Werte nicht setzen, sonst würden bestehende Werte (z. B. RESEND_FROM_EMAIL) überschrieben.
+# Leere Werte nicht setzen, sonst würden bestehende Werte (z. B. SMTP_HOST) überschrieben.
 $envVars = @($envVars | Where-Object { $_ -notmatch '=$' })
 
 # Kein Volume-Mount und kein max-instances=1 mehr nötig: der Service ist zustandslos.
@@ -76,12 +81,14 @@ $deployArgs = @(
   "--concurrency", "80",
   "--clear-volumes", "--clear-volume-mounts",
   # Alte Secret-Referenzen entfernen: der neue Service Account hat darauf keinen Zugriff
-  "--remove-secrets", "ADMIN_PASSWORD,SESSION_SECRET"
+  "--remove-secrets", "ADMIN_PASSWORD,SESSION_SECRET,RESEND_API_KEY"
 )
-if ($ResendApiKeySecret) {
-  gcloud secrets add-iam-policy-binding $ResendApiKeySecret --member="serviceAccount:$ServiceAccountEmail" --role="roles/secretmanager.secretAccessor" | Out-Null
-  $deployArgs += @("--update-secrets", "RESEND_API_KEY=$($ResendApiKeySecret):latest")
+if ($SmtpPasswordSecret) {
+  gcloud secrets add-iam-policy-binding $SmtpPasswordSecret --member="serviceAccount:$ServiceAccountEmail" --role="roles/secretmanager.secretAccessor" | Out-Null
+  $deployArgs += @("--update-secrets", "SMTP_PASS=$($SmtpPasswordSecret):latest")
 }
+# Alte Resend-Konfiguration entfernen
+$deployArgs += @("--remove-env-vars", "RESEND_FROM_EMAIL,RESEND_FROM_NAME")
 
 & gcloud @deployArgs
 if ($LASTEXITCODE -ne 0) {

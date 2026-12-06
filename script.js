@@ -4,6 +4,20 @@ const bookingForm = document.querySelector("#booking-form");
 const formStatus = document.querySelector("#form-status");
 const contactForm = document.querySelector("#contact-form");
 const contactFormStatus = document.querySelector("#contact-form-status");
+
+// Honeypot gegen Spam-Bots: unsichtbares Feld, das Menschen nicht ausfüllen.
+// Per JS eingefügt, weil im Editor gespeicherte Seiten die HTML-Templates ersetzen.
+[bookingForm, contactForm].forEach((form) => {
+  if (!form || form.querySelector('input[name="website"]')) return;
+  const trap = document.createElement("input");
+  trap.type = "text";
+  trap.name = "website";
+  trap.tabIndex = -1;
+  trap.autocomplete = "off";
+  trap.setAttribute("aria-hidden", "true");
+  trap.style.cssText = "position:absolute;left:-10000px;width:1px;height:1px;opacity:0";
+  form.prepend(trap);
+});
 const year = document.querySelector("#year");
 const pitchSelectionStatus = document.querySelector("#pitch-selection-status");
 const preferredPitchInput = document.querySelector("#preferred-pitch");
@@ -1588,6 +1602,7 @@ const submitBooking = async () => {
     childrenAge: data.get("childrenAge"),
     estimatedTotal: data.get("estimatedTotal"),
     message: data.get("message"),
+    website: data.get("website") || "",
   };
 
   const response = await fetch("/api/public/bookings", {
@@ -1615,6 +1630,7 @@ const submitContactRequest = async () => {
     phone: data.get("phone"),
     subject: data.get("subject"),
     message: data.get("message"),
+    website: data.get("website") || "",
   };
 
   const response = await fetch("/api/public/contact", {
