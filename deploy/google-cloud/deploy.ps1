@@ -49,24 +49,24 @@ gcloud storage buckets add-iam-policy-binding "gs://$BucketName" `
   --member="serviceAccount:$ServiceAccountEmail" --role="roles/storage.objectAdmin" | Out-Null
 
 # Nur diese Variablen setzen/aktualisieren – bereits gesetzte (z. B. SMTP_PASS) bleiben erhalten.
-$envVars = @(
-  "NODE_ENV=production",
-  "TRUST_PROXY=1",
-  "SESSION_COOKIE_SECURE=true",
-  "FIREBASE_PROJECT_ID=$ProjectId",
-  "FIRESTORE_DATABASE_ID=$FirestoreDatabaseId",
-  "FIREBASE_WEB_API_KEY=$FirebaseWebApiKey",
-  "STORAGE_BUCKET=$BucketName",
-  "ADMIN_EMAIL=$AdminEmail",
-  "BOOKING_RECIPIENT_EMAIL=$BookingRecipientEmail",
-  "BOOKING_PHONE=$BookingPhone",
-  "SMTP_HOST=$SmtpHost",
-  "SMTP_PORT=$SmtpPort",
-  "SMTP_USER=$SmtpUser",
-  "MAIL_FROM_NAME=$MailFromName"
-)
+$envVars = [ordered]@{
+  NODE_ENV = "production"
+  TRUST_PROXY = "1"
+  SESSION_COOKIE_SECURE = "true"
+  FIREBASE_PROJECT_ID = "$ProjectId"
+  FIRESTORE_DATABASE_ID = "$FirestoreDatabaseId"
+  FIREBASE_WEB_API_KEY = "$FirebaseWebApiKey"
+  STORAGE_BUCKET = "$BucketName"
+  ADMIN_EMAIL = "$AdminEmail"
+  BOOKING_RECIPIENT_EMAIL = "$BookingRecipientEmail"
+  BOOKING_PHONE = "$BookingPhone"
+  SMTP_HOST = "$SmtpHost"
+  SMTP_PORT = "$SmtpPort"
+  SMTP_USER = "$SmtpUser"
+  MAIL_FROM_NAME = "$MailFromName"
+}
 # Leere Werte nicht setzen, sonst würden bestehende Werte (z. B. SMTP_HOST) überschrieben.
-$envVars = @($envVars | Where-Object { $_ -notmatch '=$' })
+foreach ($key in @($envVars.Keys)) { if ([string]::IsNullOrEmpty($envVars[$key])) { $envVars.Remove($key) } }
 
 # Kein Volume-Mount und kein max-instances=1 mehr nötig: der Service ist zustandslos.
 $deployArgs = @(
@@ -77,18 +77,35 @@ $deployArgs = @(
   "--allow-unauthenticated",
   "--port", "8080",
   "--max-instances", "3",
-  "--update-env-vars", ($envVars -join ","),
   "--concurrency", "80",
-  "--clear-volumes", "--clear-volume-mounts",
-  # Alte Secret-Referenzen entfernen: der neue Service Account hat darauf keinen Zugriff
-  "--remove-secrets", "ADMIN_PASSWORD,SESSION_SECRET,RESEND_API_KEY"
+  "--clear-volumes", "--clear-volume-mounts"
 )
+
+# Listen- und Map-Flags über eine YAML-Datei an gcloud übergeben (--flags-file):
+# gcloud.cmd zerlegt unter Windows PowerShell 5.1 Argumente an Kommas.
+$yamlQuote = { param($v) "'" + ([string]$v).Replace("'", "''") + "'" }
+$flags = [ordered]@{}
+$flags["--update-env-vars"] = $envVars
+# Alte Resend-Konfiguration entfernen (RESEND_API_KEY war eine normale Env-Variable)
+$flags["--remove-env-vars"] = @("RESEND_API_KEY", "RESEND_FROM_EMAIL", "RESEND_FROM_NAME")
+# Alte Secret-Referenzen entfernen: der neue Service Account hat darauf keinen Zugriff
+$flags["--remove-secrets"] = @("ADMIN_PASSWORD", "SESSION_SECRET")
 if ($SmtpPasswordSecret) {
   gcloud secrets add-iam-policy-binding $SmtpPasswordSecret --member="serviceAccount:$ServiceAccountEmail" --role="roles/secretmanager.secretAccessor" | Out-Null
-  $deployArgs += @("--update-secrets", "SMTP_PASS=$($SmtpPasswordSecret):latest")
+  $flags["--update-secrets"] = [ordered]@{ SMTP_PASS = "$($SmtpPasswordSecret):latest" }
 }
-# Alte Resend-Konfiguration entfernen
-$deployArgs += @("--remove-env-vars", "RESEND_FROM_EMAIL,RESEND_FROM_NAME")
+$yaml = foreach ($flag in $flags.Keys) {
+  $value = $flags[$flag]
+  "${flag}:"
+  if ($value -is [System.Collections.IDictionary]) {
+    foreach ($k in $value.Keys) { "  ${k}: $(& $yamlQuote $value[$k])" }
+  } else {
+    foreach ($item in $value) { "  - $(& $yamlQuote $item)" }
+  }
+}
+$flagsFile = Join-Path ([System.IO.Path]::GetTempPath()) "$ServiceName-deploy-flags.yaml"
+[System.IO.File]::WriteAllLines($flagsFile, [string[]]$yaml)
+$deployArgs += @("--flags-file", $flagsFile)
 
 & gcloud @deployArgs
 if ($LASTEXITCODE -ne 0) {
