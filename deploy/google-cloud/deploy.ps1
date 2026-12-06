@@ -60,6 +60,8 @@ $envVars = @(
   "RESEND_FROM_EMAIL=$ResendFromEmail",
   "RESEND_FROM_NAME=$ResendFromName"
 )
+# Leere Werte nicht setzen, sonst würden bestehende Werte (z. B. RESEND_FROM_EMAIL) überschrieben.
+$envVars = @($envVars | Where-Object { $_ -notmatch '=$' })
 
 # Kein Volume-Mount und kein max-instances=1 mehr nötig: der Service ist zustandslos.
 $deployArgs = @(
@@ -70,9 +72,11 @@ $deployArgs = @(
   "--allow-unauthenticated",
   "--port", "8080",
   "--max-instances", "3",
-  "--update-env-vars", ("^@^" + ($envVars -join "@")),
+  "--update-env-vars", ($envVars -join ","),
   "--concurrency", "80",
-  "--clear-volumes", "--clear-volume-mounts"
+  "--clear-volumes", "--clear-volume-mounts",
+  # Alte Secret-Referenzen entfernen: der neue Service Account hat darauf keinen Zugriff
+  "--remove-secrets", "ADMIN_PASSWORD,SESSION_SECRET"
 )
 if ($ResendApiKeySecret) {
   gcloud secrets add-iam-policy-binding $ResendApiKeySecret --member="serviceAccount:$ServiceAccountEmail" --role="roles/secretmanager.secretAccessor" | Out-Null
@@ -80,5 +84,8 @@ if ($ResendApiKeySecret) {
 }
 
 & gcloud @deployArgs
+if ($LASTEXITCODE -ne 0) {
+  throw "gcloud run deploy fehlgeschlagen (Exit-Code $LASTEXITCODE)."
+}
 Write-Host "Deployment abgeschlossen."
-Write-Host "Alte Variablen (SESSION_SECRET, ADMIN_PASSWORD, GOOGLE_APPS_SCRIPT_*, DATA_DIR) werden nicht mehr genutzt und koennen spaeter entfernt werden."
+Write-Host "Alte Variablen (GOOGLE_APPS_SCRIPT_*, DATA_DIR) werden nicht mehr genutzt und koennen spaeter entfernt werden."
