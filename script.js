@@ -641,6 +641,26 @@ const createTemplatePitchPoint = (number, position) => {
   return point;
 };
 
+// Mitte der Zone (Schwerpunkt des Umrisses) in % des Zonen-Ausschnitts, damit
+// neue Plätze innerhalb der Zone erscheinen. index versetzt mehrere neue Plätze.
+const getZoneCenterPosition = (zone, index = 0) => {
+  const box = typeof ZONE_MAP_BOXES !== "undefined" ? ZONE_MAP_BOXES[zone] : null;
+  const points = String((typeof ZONE_MAP_POLYGONS !== "undefined" && ZONE_MAP_POLYGONS[zone]) || "")
+    .trim()
+    .split(/\s+/)
+    .map((pair) => pair.split(",").map(Number))
+    .filter((pair) => pair.length === 2 && pair.every(Number.isFinite));
+  if (!box || points.length === 0) {
+    return getDefaultTemplatePointPosition(index);
+  }
+  const cx = points.reduce((sum, [x]) => sum + x, 0) / points.length;
+  const cy = points.reduce((sum, [, y]) => sum + y, 0) / points.length;
+  const offset = (index % 5) * 2;
+  const left = Math.max(2, Math.min(98, ((cx - box.x) / box.w) * 100 + offset));
+  const top = Math.max(2, Math.min(98, ((cy - box.y) / box.h) * 100 + offset));
+  return { left: `${left.toFixed(2)}%`, top: `${top.toFixed(2)}%` };
+};
+
 const reconcilePitchTemplateWithPitches = (zone, pitches) => {
   const template = getPitchTemplate(zone);
   const overlay = template?.content?.querySelector(".pitch-detail-overlay");
@@ -649,14 +669,8 @@ const reconcilePitchTemplateWithPitches = (zone, pitches) => {
     return;
   }
 
-  const wantedNumbers = new Set(pitches.map((pitch) => String(pitch.number)));
-
-  overlay.querySelectorAll("[data-pitch-number]").forEach((point) => {
-    if (!wantedNumbers.has(String(point.dataset.pitchNumber || "").trim())) {
-      point.remove();
-    }
-  });
-
+  // Punkte ohne passenden Platz bleiben in der Vorlage (z. B. inaktive Plätze
+  // behalten so ihre Position), gezeichnet werden nur vorhandene Plätze.
   const existingNumbers = new Set(
     Array.from(overlay.querySelectorAll("[data-pitch-number]")).map((point) => String(point.dataset.pitchNumber || "").trim()),
   );
@@ -664,7 +678,7 @@ const reconcilePitchTemplateWithPitches = (zone, pitches) => {
   pitches
     .filter((pitch) => !existingNumbers.has(String(pitch.number)))
     .forEach((pitch, index) => {
-      overlay.appendChild(createTemplatePitchPoint(pitch.number, getDefaultTemplatePointPosition(index)));
+      overlay.appendChild(createTemplatePitchPoint(pitch.number, getZoneCenterPosition(zone, index)));
     });
 };
 
@@ -1449,7 +1463,8 @@ const openPitchDetail = (zone, isReadonly) => {
   }
 
   const groups = groupedPitches();
-  const pitches = groups.get(zone) || [];
+  const isEditing = Boolean(editorState.active && editorState.adminPitches);
+  const pitches = isEditing ? getEditorZonePitches(zone) : groups.get(zone) || [];
   const pitchByNumber = new Map(pitches.map((pitch) => [String(pitch.number), pitch]));
   const zoneMeta = normalizedZoneMeta[zone] || {};
   reconcilePitchTemplateWithPitches(zone, pitches);
@@ -1509,7 +1524,15 @@ const openPitchDetail = (zone, isReadonly) => {
   });
   pitchDetailMap.appendChild(stats);
 
-  if (!isReadonly) {
+  if (isEditing) {
+    const addButton = document.createElement("button");
+    addButton.type = "button";
+    addButton.className = "pitch-any-button pitch-add-button";
+    addButton.dataset.editorUi = "";
+    addButton.textContent = "+ Stellplatz";
+    addButton.addEventListener("click", () => openPitchEditorPanel(zone, null));
+    pitchDetailMap.appendChild(addButton);
+  } else if (!isReadonly) {
     const anyPitchButton = document.createElement("button");
     anyPitchButton.type = "button";
     anyPitchButton.className = "pitch-any-button";
@@ -1528,7 +1551,7 @@ const openPitchDetail = (zone, isReadonly) => {
         return;
       }
 
-      const button = createPitchButton(pitch, isReadonly);
+      const button = isEditing ? createEditorPitchButton(pitch) : createPitchButton(pitch, isReadonly);
       button.classList.add("pitch-point");
       button.style.left = point.style.left;
       button.style.top = point.style.top;
@@ -1617,7 +1640,7 @@ const refreshPublicData = async ({ showLoading = true } = {}) => {
     renderBookingPitchOptions();
     updateBookingEstimate();
 
-    if (activeDetailZone && pitchDetailModal && !pitchDetailModal.hidden) {
+    if (activeDetailZone && pitchDetailModal && !pitchDetailModal.hidden && !document.querySelector(".pitch-editor-panel") && !editorState.drag) {
       openPitchDetail(activeDetailZone, activeDetailReadonly);
     }
     refreshZoneMap();
@@ -1735,6 +1758,7 @@ const editorState = {
   inquiries: [],
   drag: null,
   justDragged: false,
+  adminPitches: null,
   panelOpen: false,
   // Ungespeicherte Änderungen (nur Abweichungen, Schlüssel aus data-c / data-c-img / data-c-bg)
   pending: { texts: {}, images: {}, pitchPositions: {} },
@@ -3185,6 +3209,188 @@ const getAdminDisplayEmail = () => {
   return String(bootstrapData.settings.bookingRecipientEmail || defaultBootstrap.settings.bookingRecipientEmail || sessionEmail).trim();
 };
 
+// ─── Stellplätze im Edit-Modus anlegen, ändern, löschen ─────────────────────
+// Die Liste kommt aus /api/admin/pitches (auch inaktive Plätze). Belegung und
+// Status für die Farbe stammen aus den öffentlichen Daten.
+const loadEditorPitches = async () => {
+  const data = await publicApi("/api/admin/pitches");
+  editorState.adminPitches = Array.isArray(data?.pitches) ? data.pitches : [];
+};
+
+const getEditorZonePitches = (zone) => {
+  const publicByKey = new Map((bootstrapData.pitches || []).map((pitch) => [`${pitch.zone}:${pitch.number}`, pitch]));
+  return (editorState.adminPitches || [])
+    .filter((pitch) => pitch.zone === zone)
+    .map((pitch) => ({ ...pitch, status: publicByKey.get(`${pitch.zone}:${pitch.number}`)?.status || pitch.status || "free" }))
+    .sort((a, b) => a.number - b.number);
+};
+
+const createEditorPitchButton = (pitch) => {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = `pitch-button is-${pitch.status}${pitch.active === false ? " is-inactive" : ""}`;
+  button.textContent = String(pitch.number);
+  button.dataset.pitchId = pitch.id;
+  button.title = `${pitch.active === false ? "Inaktiv" : "Aktiv"} · Klicken zum Bearbeiten, ziehen zum Verschieben`;
+  button.addEventListener("click", () => {
+    if (editorState.justDragged) {
+      editorState.justDragged = false;
+      return;
+    }
+    openPitchEditorPanel(pitch.zone, pitch);
+  });
+  return button;
+};
+
+const closePitchEditorPanel = () => {
+  document.querySelectorAll(".pitch-editor-panel").forEach((panel) => panel.remove());
+};
+
+const nextFreePitchNumber = (zone) => {
+  const used = new Set((editorState.adminPitches || []).filter((pitch) => pitch.zone === zone).map((pitch) => Number(pitch.number)));
+  let number = 1;
+  while (used.has(number)) number += 1;
+  return number;
+};
+
+// Offene, noch nicht gespeicherte Verschiebung eines Platzes umhängen/verwerfen
+const movePendingPitchPosition = (zone, fromNumber, toNumber) => {
+  const bucket = editorState.pending.pitchPositions[`${zone}v2`];
+  if (!bucket || !(String(fromNumber) in bucket)) return;
+  const value = bucket[String(fromNumber)];
+  delete bucket[String(fromNumber)];
+  if (toNumber) bucket[String(toNumber)] = value;
+  updateSaveButtonState();
+};
+
+const openPitchEditorPanel = (zone, pitch) => {
+  closePitchEditorPanel();
+  if (!pitchDetailMap) return;
+  const isNew = !pitch;
+  const template = getPitchTemplate(zone);
+  const currentButton = isNew ? null : pitchDetailMap.querySelector(`.pitch-point[data-pitch-id="${CSS.escape(pitch.id)}"]`);
+
+  const panel = document.createElement("div");
+  panel.className = "pitch-editor-panel";
+  panel.dataset.editorUi = "";
+  panel.innerHTML = `
+    <h4></h4>
+    <label class="pitch-editor-field">Nummer <input type="number" min="1" max="999" step="1" data-field="number" /></label>
+    <label class="pitch-editor-check"><input type="checkbox" data-field="active" /> Aktiv (auf der Website buchbar)</label>
+    <p class="pitch-editor-hint"></p>
+    <p class="pitch-editor-status" role="status"></p>
+    <div class="pitch-editor-actions">
+      <button type="button" data-action="delete" class="pitch-editor-delete">Löschen</button>
+      <button type="button" data-action="cancel">Abbrechen</button>
+      <button type="button" data-action="save" class="pitch-editor-save">${isNew ? "Anlegen" : "Übernehmen"}</button>
+    </div>`;
+  const title = panel.querySelector("h4");
+  const numberInput = panel.querySelector('[data-field="number"]');
+  const activeInput = panel.querySelector('[data-field="active"]');
+  const hint = panel.querySelector(".pitch-editor-hint");
+  const status = panel.querySelector(".pitch-editor-status");
+  const deleteButton = panel.querySelector('[data-action="delete"]');
+  const saveButton = panel.querySelector('[data-action="save"]');
+
+  title.textContent = isNew ? `Neuer Stellplatz, ${getZoneDisplayName(zone)}` : `${getZoneDisplayName(zone)}, Stellplatz ${pitch.number}`;
+  numberInput.value = String(isNew ? nextFreePitchNumber(zone) : pitch.number);
+  activeInput.checked = isNew ? true : pitch.active !== false;
+  deleteButton.hidden = isNew;
+  hint.textContent = isNew
+    ? "Der Platz erscheint in der Mitte der Zone. Danach an die richtige Stelle ziehen und oben speichern."
+    : "Inaktive Plätze sind auf der Website ausgeblendet, bleiben aber erhalten.";
+
+  const setBusy = (busy) => panel.querySelectorAll("button, input").forEach((element) => { element.disabled = busy; });
+  const finish = async (message) => {
+    await loadEditorPitches();
+    await refreshPublicData({ showLoading: false }).catch(() => {});
+    closePitchEditorPanel();
+    openPitchDetail(zone, activeDetailReadonly);
+    setEditorStatusMessage(message);
+  };
+  const currentPosition = () => {
+    if (currentButton) return { left: currentButton.style.left, top: currentButton.style.top };
+    const point = template?.content?.querySelector(`[data-pitch-number="${isNew ? "" : pitch.number}"]`);
+    return point ? { left: point.style.left, top: point.style.top } : null;
+  };
+
+  saveButton.addEventListener("click", async () => {
+    const number = Number(numberInput.value);
+    if (!Number.isInteger(number) || number < 1 || number > 999) {
+      status.textContent = "Bitte eine Nummer zwischen 1 und 999 eingeben.";
+      return;
+    }
+    setBusy(true);
+    status.textContent = "Speichere …";
+    try {
+      if (isNew) {
+        const position = getZoneCenterPosition(zone);
+        await publicApi("/api/admin/pitches", {
+          method: "POST",
+          body: JSON.stringify({ zone, number, active: activeInput.checked, position }),
+        });
+        const overlay = template?.content?.querySelector(".pitch-detail-overlay");
+        if (overlay) {
+          overlay.querySelector(`[data-pitch-number="${number}"]`)?.remove();
+          overlay.appendChild(createTemplatePitchPoint(number, position));
+        }
+        await finish(`${getZoneDisplayName(zone)} ${number} angelegt. Jetzt an die richtige Stelle ziehen und speichern.`);
+        return;
+      }
+      const position = currentPosition();
+      await publicApi(`/api/admin/pitches/${encodeURIComponent(pitch.id)}`, {
+        method: "PATCH",
+        body: JSON.stringify({ number, active: activeInput.checked, position }),
+      });
+      if (number !== Number(pitch.number)) {
+        const overlay = template?.content?.querySelector(".pitch-detail-overlay");
+        overlay?.querySelector(`[data-pitch-number="${number}"]`)?.remove();
+        const point = overlay?.querySelector(`[data-pitch-number="${pitch.number}"]`);
+        if (point) {
+          point.dataset.pitchNumber = String(number);
+          point.textContent = String(number);
+          if (position) {
+            point.style.left = position.left;
+            point.style.top = position.top;
+          }
+        }
+        movePendingPitchPosition(zone, pitch.number, null);
+      }
+      await finish(`${getZoneDisplayName(zone)} ${number} gespeichert.`);
+    } catch (error) {
+      setBusy(false);
+      deleteButton.hidden = isNew;
+      status.textContent = error.message;
+    }
+  });
+
+  deleteButton.addEventListener("click", async () => {
+    if (deleteButton.dataset.confirm !== "1") {
+      deleteButton.dataset.confirm = "1";
+      deleteButton.textContent = "Wirklich löschen?";
+      status.textContent = "Nochmal klicken zum endgültigen Löschen.";
+      return;
+    }
+    setBusy(true);
+    status.textContent = "Lösche …";
+    try {
+      await publicApi(`/api/admin/pitches/${encodeURIComponent(pitch.id)}`, { method: "DELETE" });
+      template?.content?.querySelector(`.pitch-detail-overlay [data-pitch-number="${pitch.number}"]`)?.remove();
+      movePendingPitchPosition(zone, pitch.number, null);
+      await finish(`${getZoneDisplayName(zone)} ${pitch.number} gelöscht.`);
+    } catch (error) {
+      setBusy(false);
+      deleteButton.dataset.confirm = "";
+      deleteButton.textContent = "Löschen";
+      status.textContent = error.message;
+    }
+  });
+
+  panel.querySelector('[data-action="cancel"]').addEventListener("click", closePitchEditorPanel);
+  pitchDetailMap.appendChild(panel);
+  numberInput.focus();
+};
+
 const bindPitchDrag = () => {
   if (!editorState.active || !pitchDetailMap) {
     return;
@@ -3493,6 +3699,13 @@ const initPublicEditor = async () => {
     if (editorState.active) {
       addEditorPencils();
       bindPitchDrag();
+      loadEditorPitches()
+        .then(() => {
+          if (activeDetailZone && pitchDetailModal && !pitchDetailModal.hidden) {
+            openPitchDetail(activeDetailZone, activeDetailReadonly);
+          }
+        })
+        .catch((error) => setEditorStatusMessage(`Stellplätze nicht geladen: ${error.message}`));
     } else {
       removeEditorPencils();
     }
