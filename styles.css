@@ -451,7 +451,7 @@ html:active-view-transition .site-nav a.is-active {
   padding-top: 6.5rem;
   background:
     linear-gradient(110deg, rgba(9, 28, 35, 0.88), rgba(10, 25, 31, 0.5)),
-    url("https://hiasenhof-thiersee.at/wp-content/uploads/2021/09/header_hiasenhof.jpg")
+    var(--c-bg, url("https://hiasenhof-thiersee.at/wp-content/uploads/2021/09/header_hiasenhof.jpg"))
       center calc(50% + var(--hero-shift, 0px)) / cover;
 }
 
@@ -555,7 +555,7 @@ html:active-view-transition .site-nav a.is-active {
   border-radius: 0 0 48px 48px;
   background:
     linear-gradient(110deg, rgba(9, 28, 35, 0.84), rgba(10, 25, 31, 0.44)),
-    url("https://hiasenhof-thiersee.at/wp-content/uploads/2021/09/header_hiasenhof.jpg")
+    var(--c-bg, url("https://hiasenhof-thiersee.at/wp-content/uploads/2021/09/header_hiasenhof.jpg"))
       center calc(50% + var(--hero-shift, 0px)) / cover;
   box-shadow: var(--shadow);
   overflow: hidden;
@@ -845,7 +845,7 @@ html:active-view-transition .site-nav a.is-active {
   border-radius: var(--radius-xl);
   background:
     linear-gradient(180deg, rgba(12, 26, 31, 0.08), rgba(12, 26, 31, 0.82)),
-    url("https://hiasenhof-thiersee.at/wp-content/uploads/2021/09/header_camping.jpg")
+    var(--c-bg, url("https://hiasenhof-thiersee.at/wp-content/uploads/2021/09/header_camping.jpg"))
       center/cover;
   box-shadow: var(--shadow);
 }
@@ -3916,4 +3916,49 @@ label:has(select[required]) > span::after,
 
 #booking-form {
   scroll-margin-top: 7rem;
+}
+
+/* ─── Editor: Preise und Inhalte ─────────────────────────────────────────── */
+#site-price-table .site-price-row {
+  grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) 6.5rem 7.5rem auto auto;
+}
+
+.site-price-row select {
+  width: 100%;
+  padding: 0.75rem 0.6rem;
+  border-radius: 0.9rem;
+  border: 1px solid rgba(22, 48, 57, 0.14);
+  font: inherit;
+  background: #fff;
+}
+
+.site-price-required {
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: rgba(22, 48, 57, 0.6);
+  padding: 0.3rem 0.7rem;
+}
+
+.site-price-status,
+.site-editor-modal-hint {
+  margin: 0.4rem 0 0;
+  font-size: 0.9rem;
+  color: rgba(22, 48, 57, 0.7);
+}
+
+#site-editor-save:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+@media (max-width: 720px) {
+  #site-price-table .site-price-row {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* Im Edit-Modus lassen sich Stellplatz-Punkte auch im Lageplan verschieben */
+body.is-editor-active .pitch-detail-overlay .pitch-point {
+  pointer-events: auto;
+  cursor: grab;
 }

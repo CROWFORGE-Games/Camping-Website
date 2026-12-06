@@ -13,10 +13,10 @@ const pricesBody = document.querySelector("#prices-body");
 const pitchesBody = document.querySelector("#pitches-body");
 const usersBody = document.querySelector("#users-body");
 const pageSelector = document.querySelector("#page-selector");
-const pageEditor = document.querySelector("#page-editor");
 const pageStatus = document.querySelector("#page-status");
-const uploadInput = document.querySelector("#image-upload");
-const uploadStatus = document.querySelector("#upload-status");
+const contentFields = document.querySelector("#content-fields");
+const contentImages = document.querySelector("#content-images");
+const pricesStatus = document.querySelector("#prices-status");
 const settingsForm = document.querySelector("#settings-form");
 const settingsStatus = document.querySelector("#settings-status");
 const userForm = document.querySelector("#user-form");
@@ -26,6 +26,7 @@ const state = {
   session: null,
   bootstrap: null,
   currentPage: null,
+  content: null,
   bookingFilter: 'new',
 };
 
@@ -296,16 +297,31 @@ const renderBookings = () => {
   });
 };
 
-const priceRowTemplate = (price) => `
-  <tr>
-    <td><input data-field="key" value="${price.key || ""}" /></td>
-    <td><input data-field="label" value="${price.label || ""}" /></td>
-    <td><input data-field="amount" type="number" step="0.01" value="${price.amount || 0}" /></td>
-    <td><input data-field="category" value="${price.category || ""}" /></td>
-    <td><input data-field="unit" value="${price.unit || ""}" /></td>
-    <td class="row-actions"><button class="remove-row" type="button">Entfernen</button></td>
+const REQUIRED_PRICE_KEYS = ["adult", "touristTaxAdult", "child", "seeNight", "seeWeek", "oneNightHighSeason"];
+const PRICE_CATEGORY_LABELS = { person: "Person", pitch: "Stellplatz / Fahrzeug", surcharge: "Zuschlag", misc: "Sonstiges" };
+
+const priceRowTemplate = (price) => {
+  const required = REQUIRED_PRICE_KEYS.includes(price.key);
+  const category = price.category || "misc";
+  const key = price.key || `custom_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+  return `
+  <tr data-key="${escHtml(key)}">
+    <td><input data-field="label" value="${escHtml(price.label)}" required /></td>
+    <td><input data-field="labelEn" value="${escHtml(price.labelEn)}" placeholder="optional" /></td>
+    <td><input data-field="amount" type="number" step="0.01" min="0" value="${Number(price.amount || 0)}" /></td>
+    <td><select data-field="category">${Object.entries(PRICE_CATEGORY_LABELS).map(([value, label]) =>
+      `<option value="${value}"${value === category ? " selected" : ""}>${label}</option>`).join("")}</select></td>
+    <td><select data-field="unit">
+      <option value="night"${price.unit !== "flat" ? " selected" : ""}>pro Nacht</option>
+      <option value="flat"${price.unit === "flat" ? " selected" : ""}>pauschal</option>
+    </select></td>
+    <td><input data-field="bookingOption" type="checkbox" ${price.bookingOption ? "checked" : ""} title="Im Buchungsformular als Auswahl anzeigen" /></td>
+    <td class="row-actions">${required
+      ? '<span class="muted" title="Wird vom Preisrechner verwendet">Pflicht</span>'
+      : '<button class="remove-row" type="button">Entfernen</button>'}</td>
   </tr>
 `;
+};
 
 const renderPrices = () => {
   pricesBody.innerHTML = state.bootstrap.prices.map(priceRowTemplate).join("");
@@ -360,17 +376,124 @@ const renderSettings = () => {
   settingsForm.bookingRecipientEmail.value = settings.bookingRecipientEmail || "";
 };
 
-const renderPageSelector = () => {
-  pageSelector.innerHTML = state.bootstrap.editablePages
-    .map((page) => `<option value="${page.slug}">${page.label}</option>`)
-    .join("");
+// ─── Website-Inhalte (strukturiert: nur Abweichungen von der Vorlage) ─────────
+const loadContent = async () => {
+  state.content = await api("/api/admin/content");
 };
 
-const loadPage = async (slug) => {
-  const page = await api(`/api/admin/pages/${slug}`);
-  state.currentPage = page.slug;
-  pageEditor.value = page.content;
-  pageStatus.textContent = `${page.label} geladen.`;
+const renderPageSelector = () => {
+  if (!state.content) return;
+  const current = state.currentPage || state.content.pages[0]?.slug;
+  pageSelector.innerHTML = [
+    ...state.content.pages.map((page) => `<option value="${escHtml(page.slug)}">${escHtml(page.label)}</option>`),
+    '<option value="*">Alle Seiten (Fußzeile, Standard-Kopfbild)</option>',
+  ].join("");
+  pageSelector.value = current;
+  state.currentPage = pageSelector.value;
+};
+
+// Felder, die auf mehreren Seiten vorkommen (Fußzeile, Kopfbild), stehen unter „Alle Seiten“.
+const fieldsForPage = (slug) =>
+  state.content.fields.filter((field) => {
+    const shared = field.shared || (field.kind === "text" && field.pages.length > 1);
+    return slug === "*" ? shared : !shared && field.pages.includes(slug);
+  });
+
+const valueToEditor = (value) => (Array.isArray(value) ? value.join("\n") : value || "");
+
+const renderContentEditor = () => {
+  if (!state.content) return;
+  const slug = pageSelector.value;
+  state.currentPage = slug;
+  const { texts, images } = state.content.content;
+  const fields = fieldsForPage(slug);
+  document.querySelector("#open-page-live").href = slug === "*" || slug === "index" ? "/" : `/${slug}.html`;
+
+  contentImages.innerHTML = fields.filter((field) => field.kind === "image").map((field) => {
+    const url = images[field.key] || (field.fallback && images[field.fallback]) || "";
+    const own = Boolean(images[field.key]);
+    const label = field.shared
+      ? "Standard-Kopfbild (alle Seiten)"
+      : field.type === "bg" ? (field.fallback ? "Kopfbild dieser Seite" : "Hintergrundbild") : `Bild: ${field.key}`;
+    const usage = field.pages.length > 1 && !field.shared ? ` · auch auf: ${field.pages.join(", ")}` : "";
+    return `
+      <article class="content-image" data-image-key="${escHtml(field.key)}">
+        <div class="content-image-preview"${url ? ` style="background-image:url('${escHtml(url)}')"` : ""}>${url ? "" : "<span>Vorlage</span>"}</div>
+        <div>
+          <strong>${escHtml(label)}</strong>
+          <p class="muted">${own ? "Eigenes Bild" : url ? "Standard-Kopfbild" : "Bild aus der Vorlage"}${escHtml(usage)}</p>
+          <label class="button-link secondary">Bild hochladen<input type="file" accept="image/jpeg,image/png,image/webp,image/gif" hidden data-image-upload /></label>
+          ${own ? '<button type="button" class="ghost" data-image-reset>Zurücksetzen</button>' : ""}
+        </div>
+      </article>`;
+  }).join("");
+
+  contentFields.innerHTML = fields.filter((field) => field.kind === "text").map((field) => {
+    const entry = texts[field.key] || {};
+    const rows = field.type === "list" ? 4 : field.preview.length > 120 ? 4 : 2;
+    const kind = field.tag === "a" ? "Button" : field.type === "list" ? "Aufzählung" : field.tag.toUpperCase();
+    return `
+      <article class="content-field${entry.de || entry.en ? " is-changed" : ""}" data-key="${escHtml(field.key)}" data-type="${field.type}">
+        <p class="content-field-default"><span class="muted">${escHtml(kind)} · Vorlage:</span> ${escHtml(field.preview)}</p>
+        <div class="content-field-inputs">
+          <label><span>Deutsch</span><textarea data-lang="de" rows="${rows}" placeholder="(Vorlage)">${escHtml(valueToEditor(entry.de))}</textarea></label>
+          <label><span>Englisch</span><textarea data-lang="en" rows="${rows}" placeholder="(automatisch)">${escHtml(valueToEditor(entry.en))}</textarea></label>
+        </div>
+      </article>`;
+  }).join("") || '<p class="muted">Keine Textfelder auf dieser Seite.</p>';
+
+  contentImages.querySelectorAll("[data-image-upload]").forEach((input) => {
+    input.addEventListener("change", async () => {
+      const key = input.closest("[data-image-key]").dataset.imageKey;
+      if (!input.files?.length) return;
+      pageStatus.textContent = "Bild wird hochgeladen …";
+      try {
+        const formData = new FormData();
+        formData.append("image", input.files[0]);
+        const result = await formDataRequest("/api/admin/upload-image", formData);
+        await saveContent("de", { images: { [key]: result.url } });
+        pageStatus.textContent = "Bild gespeichert und online.";
+      } catch (error) {
+        pageStatus.textContent = error.message;
+      }
+    });
+  });
+  contentImages.querySelectorAll("[data-image-reset]").forEach((button) => {
+    button.addEventListener("click", async () => {
+      const key = button.closest("[data-image-key]").dataset.imageKey;
+      try {
+        await saveContent("de", { images: { [key]: null } });
+        pageStatus.textContent = "Bild zurückgesetzt.";
+      } catch (error) {
+        pageStatus.textContent = error.message;
+      }
+    });
+  });
+};
+
+const saveContent = async (lang, payload) => {
+  const result = await api("/api/admin/content", { method: "PUT", body: JSON.stringify({ lang, ...payload }) });
+  state.content.content = result.content;
+  renderContentEditor();
+};
+
+const collectChangedTexts = () => {
+  const changes = { de: {}, en: {} };
+  const { texts } = state.content.content;
+  contentFields.querySelectorAll("[data-key]").forEach((article) => {
+    const key = article.dataset.key;
+    article.querySelectorAll("textarea[data-lang]").forEach((textarea) => {
+      const lang = textarea.dataset.lang;
+      const raw = textarea.value.trim();
+      const before = valueToEditor((texts[key] || {})[lang]).trim();
+      if (raw === before) return;
+      const value = article.dataset.type === "list"
+        ? raw.split("\n").map((line) => line.trim()).filter(Boolean)
+        : raw.replace(/\n/g, "<br>");
+      changes[lang][key] = raw ? value : null;
+    });
+  });
+  return changes;
 };
 
 const collectRows = (tbody) =>
@@ -399,10 +522,9 @@ const refreshBootstrap = async () => {
   renderPitches();
   renderUsers();
   renderSettings();
+  await loadContent();
   renderPageSelector();
-  if (!state.currentPage && state.bootstrap.editablePages.length > 0) {
-    await loadPage(state.bootstrap.editablePages[0].slug);
-  }
+  renderContentEditor();
 };
 
 const boot = async () => {
@@ -452,7 +574,7 @@ menuButtons.forEach((button) => {
 document.querySelector("#add-price").addEventListener("click", () => {
   pricesBody.insertAdjacentHTML(
     "beforeend",
-    priceRowTemplate({ key: "", label: "", amount: 0, category: "misc", unit: "night" }),
+    priceRowTemplate({ key: "", label: "", amount: 0, category: "misc", unit: "night", bookingOption: false }),
   );
   pricesBody.querySelector("tr:last-child .remove-row").addEventListener("click", (event) => {
     event.currentTarget.closest("tr").remove();
@@ -460,13 +582,27 @@ document.querySelector("#add-price").addEventListener("click", () => {
 });
 
 document.querySelector("#save-prices").addEventListener("click", async () => {
-  const prices = collectRows(pricesBody);
-  await api("/api/admin/prices", {
-    method: "PUT",
-    body: JSON.stringify({ prices }),
-  });
-  await refreshBootstrap();
+  const prices = collectRows(pricesBody).map((values, index) => ({
+    key: pricesBody.querySelectorAll("tr")[index].dataset.key,
+    ...values,
+  }));
+  if (prices.some((price) => !String(price.label || "").trim())) {
+    pricesStatus.textContent = "Jeder Preis braucht eine Bezeichnung.";
+    return;
+  }
+  pricesStatus.textContent = "Speichere …";
+  try {
+    await api("/api/admin/prices", {
+      method: "PUT",
+      body: JSON.stringify({ prices }),
+    });
+    await refreshBootstrap();
+    pricesStatus.textContent = "Preise gespeichert – Website und Preisrechner sind aktualisiert.";
+  } catch (error) {
+    pricesStatus.textContent = `Nicht gespeichert: ${error.message}`;
+  }
 });
+
 
 document.querySelector("#add-pitch").addEventListener("click", () => {
   pitchesBody.insertAdjacentHTML(
@@ -494,52 +630,30 @@ document.querySelector("#save-pitches").addEventListener("click", async () => {
   await refreshBootstrap();
 });
 
-pageSelector.addEventListener("change", async () => {
-  await loadPage(pageSelector.value);
-});
-
-document.querySelector("#reload-page").addEventListener("click", async () => {
-  await loadPage(pageSelector.value);
-});
-
-document.querySelector("#save-page").addEventListener("click", async () => {
-  pageStatus.textContent = "";
-  await api(`/api/admin/pages/${pageSelector.value}`, {
-    method: "PUT",
-    body: JSON.stringify({ content: pageEditor.value }),
-  });
-  pageStatus.textContent = "Seite gespeichert.";
-});
-
-document.querySelector("#reset-page").addEventListener("click", async () => {
-  const label = pageSelector.options[pageSelector.selectedIndex]?.text || pageSelector.value;
-  if (!confirm(`Seite "${label}" wirklich auf die Basis-Vorlage zurücksetzen? Alle gespeicherten Änderungen gehen verloren.`)) {
+pageSelector.addEventListener("change", () => {
+  const changes = collectChangedTexts();
+  if ((Object.keys(changes.de).length || Object.keys(changes.en).length) &&
+    !confirm("Ungespeicherte Änderungen verwerfen?")) {
+    pageSelector.value = state.currentPage;
     return;
   }
-  pageStatus.textContent = "";
-  try {
-    const result = await api(`/api/admin/pages/${pageSelector.value}`, { method: "DELETE" });
-    await loadPage(pageSelector.value);
-    pageStatus.textContent = result.message || "Seite zurückgesetzt.";
-  } catch (error) {
-    pageStatus.textContent = error.message;
-  }
+  renderContentEditor();
 });
 
-uploadInput.addEventListener("change", async () => {
-  if (!uploadInput.files || uploadInput.files.length === 0) {
+document.querySelector("#save-content").addEventListener("click", async () => {
+  const changes = collectChangedTexts();
+  const count = Object.keys(changes.de).length + Object.keys(changes.en).length;
+  if (!count) {
+    pageStatus.textContent = "Keine Änderungen.";
     return;
   }
-
-  uploadStatus.textContent = "Bild wird hochgeladen...";
-  const formData = new FormData();
-  formData.append("image", uploadInput.files[0]);
-
+  pageStatus.textContent = "Speichere …";
   try {
-    const result = await formDataRequest("/api/admin/upload-image", formData);
-    uploadStatus.textContent = `Bild verfügbar unter: ${result.url}`;
+    if (Object.keys(changes.de).length) await saveContent("de", { texts: changes.de });
+    if (Object.keys(changes.en).length) await saveContent("en", { texts: changes.en });
+    pageStatus.textContent = `${count} Änderung${count === 1 ? "" : "en"} gespeichert und online.`;
   } catch (error) {
-    uploadStatus.textContent = error.message;
+    pageStatus.textContent = `Nicht gespeichert: ${error.message}`;
   }
 });
 

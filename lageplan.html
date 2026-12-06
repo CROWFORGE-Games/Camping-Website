@@ -44,11 +44,11 @@
       </header>
 
       <main>
-        <section class="page-hero">
+        <section data-c-bg="lageplan-hero" data-c-fallback="hero" class="page-hero">
           <div class="page-hero-inner">
-            <p class="eyebrow">Lageplan</p>
-            <h1>Alle Bereiche auf einen Blick</h1>
-            <p>Der Lageplan zeigt alle Wiesen, Seepl&auml;tze sowie Hiasen-Hof und WC / Duschen.</p>
+            <p data-c="lageplan-p-1" class="eyebrow">Lageplan</p>
+            <h1 data-c="lageplan-h1-1">Alle Bereiche auf einen Blick</h1>
+            <p data-c="lageplan-p-2">Der Lageplan zeigt alle Wiesen, Seepl&auml;tze sowie Hiasen-Hof und WC / Duschen.</p>
           </div>
         </section>
 
@@ -56,16 +56,16 @@
           <section class="booking-plan-card booking-plan-card-wide site-plan-card zone-plan-card" aria-labelledby="site-plan-title">
             <div class="booking-plan-header zone-plan-header">
               <div>
-                <p class="eyebrow">Zonenwahl</p>
+                <p data-c="lageplan-p-3" class="eyebrow">Zonenwahl</p>
                 <h2 id="site-plan-title">Stellpl&auml;tze und Bereiche</h2>
-                <p>Zone auf der Karte oder in der Liste w&auml;hlen, um alle Stellpl&auml;tze im Detail zu sehen.</p>
+                <p data-c="lageplan-p-4">Zone auf der Karte oder in der Liste w&auml;hlen, um alle Stellpl&auml;tze im Detail zu sehen.</p>
               </div>
             </div>
 
             <div class="zone-plan">
               <div class="zone-map" data-zone-map data-readonly="true" aria-label="Visueller Lageplan des Campingplatzes">
                 <div class="zone-map-world">
-                <img class="zone-map-photo" src="./assets/image.png" alt="Luftbild des Hiasen Hofs am Thiersee" />
+                <img data-c-img="zone-map-photo" class="zone-map-photo" src="./assets/image.png" alt="Luftbild des Hiasen Hofs am Thiersee" />
                 <svg class="zone-map-svg" viewBox="0 0 1028 552" preserveAspectRatio="none" aria-hidden="true">
                   <defs>
                     <mask id="zone-map-mask">
@@ -196,7 +196,7 @@
             <div class="pitch-template-store" hidden aria-hidden="true">
               <template id="pitch-template-wiese1">
                 <div class="pitch-detail-canvas">
-                  <img class="pitch-detail-photo" src="./assets/ZoneWiese1.png" alt="Wiese 1 Detailansicht" />
+                  <img data-c-img="zone-photo-wiese1" class="pitch-detail-photo" src="./assets/ZoneWiese1.png" alt="Wiese 1 Detailansicht" />
                   <div class="pitch-detail-overlay">
                     <button type="button" class="pitch-point" data-pitch-number="1" style="left: 12%; top: 18%;">1</button>
                     <button type="button" class="pitch-point" data-pitch-number="2" style="left: 31%; top: 18%;">2</button>
@@ -216,7 +216,7 @@
 
               <template id="pitch-template-wiese2">
                 <div class="pitch-detail-canvas">
-                  <img class="pitch-detail-photo" src="./assets/ZoneWiese2.png" alt="Wiese 2 Detailansicht" />
+                  <img data-c-img="zone-photo-wiese2" class="pitch-detail-photo" src="./assets/ZoneWiese2.png" alt="Wiese 2 Detailansicht" />
                   <div class="pitch-detail-overlay">
                     <button type="button" class="pitch-point" data-pitch-number="6" style="left: 12%; top: 18%;">6</button>
                     <button type="button" class="pitch-point" data-pitch-number="7" style="left: 28%; top: 18%;">7</button>
@@ -235,7 +235,7 @@
 
               <template id="pitch-template-wiese3">
                 <div class="pitch-detail-canvas">
-                  <img class="pitch-detail-photo" src="./assets/ZoneWiese3.png" alt="Wiese 3 Detailansicht" />
+                  <img data-c-img="zone-photo-wiese3" class="pitch-detail-photo" src="./assets/ZoneWiese3.png" alt="Wiese 3 Detailansicht" />
                   <div class="pitch-detail-overlay">
                     <button type="button" class="pitch-point" data-pitch-number="15" style="left: 14%; top: 22%;">15</button>
                     <button type="button" class="pitch-point" data-pitch-number="16" style="left: 34%; top: 22%;">16</button>
@@ -250,7 +250,7 @@
 
               <template id="pitch-template-see">
                 <div class="pitch-detail-canvas">
-                  <img class="pitch-detail-photo" src="./assets/ZoneSee.png" alt="Seeplätze Detailansicht" />
+                  <img data-c-img="zone-photo-see" class="pitch-detail-photo" src="./assets/ZoneSee.png" alt="Seeplätze Detailansicht" />
                   <div class="pitch-detail-overlay">
                     <button type="button" class="pitch-point" data-pitch-number="1" style="left: 10%; top: 12%;">1</button>
                     <button type="button" class="pitch-point" data-pitch-number="2" style="left: 28%; top: 12%;">2</button>
@@ -290,9 +290,9 @@
         <div class="footer-brand">
           <img class="footer-logo" src="./assets/HiasenHofLogo.png" alt="Hiasen Hof Logo" />
           <div>
-          <p class="eyebrow">Kontakt</p>
-          <h2>Hiasen Hof - Thiersee</h2>
-          <p>Daniel Kaindl, Seebauern 2, A-6335 Thiersee</p>
+          <p data-c="footer-eyebrow" class="eyebrow">Kontakt</p>
+          <h2 data-c="footer-title">Hiasen Hof - Thiersee</h2>
+          <p data-c="footer-address">Daniel Kaindl, Seebauern 2, A-6335 Thiersee</p>
           </div>
         </div>
         <div class="footer-links">
