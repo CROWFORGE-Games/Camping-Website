@@ -37,11 +37,11 @@
       </header>
 
       <main>
-        <section class="page-hero">
+        <section data-c-bg="buchen-hero" data-c-fallback="hero" class="page-hero">
           <div class="page-hero-inner">
-            <p class="eyebrow">Buchen</p>
-            <h1>Buchungsanfrage direkt vorbereiten</h1>
-            <p>
+            <p data-c="buchen-p-1" class="eyebrow">Buchen</p>
+            <h1 data-c="buchen-h1-1">Buchungsanfrage direkt vorbereiten</h1>
+            <p data-c="buchen-p-2">
               Freien Wunschplatz auswählen, Hinweise prüfen und die Anfrage direkt an den
               Hiasen Hof übermitteln. Verbindlich wird die Buchung erst mit Rückantwort.
             </p>
@@ -52,9 +52,9 @@
           <section class="booking-plan-card booking-plan-card-wide zone-plan-card" aria-labelledby="booking-plan-title">
             <div class="booking-plan-header">
               <div>
-                <p class="eyebrow">Wunschplatz</p>
+                <p data-c="buchen-p-3" class="eyebrow">Wunschplatz</p>
                 <h2 id="booking-plan-title">Freien Stellplatz direkt auswählen</h2>
-                <p>
+                <p data-c="buchen-p-4">
                   Weiße Plätze sind frei und können direkt gewählt werden.
                   Orange Plätze sind reserviert und rote Plätze aktuell besetzt.
                 </p>
@@ -70,7 +70,7 @@
             <div class="zone-plan">
               <div class="zone-map" data-zone-map data-readonly="false" aria-label="Visueller Lageplan des Campingplatzes">
                 <div class="zone-map-world">
-                <img class="zone-map-photo" src="./assets/image.png" alt="Luftbild des Hiasen Hofs am Thiersee" />
+                <img data-c-img="zone-map-photo" class="zone-map-photo" src="./assets/image.png" alt="Luftbild des Hiasen Hofs am Thiersee" />
                 <svg class="zone-map-svg" viewBox="0 0 1028 552" preserveAspectRatio="none" aria-hidden="true">
                   <defs>
                     <mask id="zone-map-mask">
@@ -212,7 +212,7 @@
             <div class="pitch-template-store" hidden="" aria-hidden="true">
               <template id="pitch-template-wiese1">
                 <div class="pitch-detail-canvas">
-                  <img class="pitch-detail-photo" src="./assets/ZoneWiese1.png" alt="Wiese 1 Detailansicht">
+                  <img data-c-img="zone-photo-wiese1" class="pitch-detail-photo" src="./assets/ZoneWiese1.png" alt="Wiese 1 Detailansicht">
                   <div class="pitch-detail-overlay">
                     <button type="button" class="pitch-point" data-pitch-number="1" style="left: 12%; top: 18%;">1</button>
                     <button type="button" class="pitch-point" data-pitch-number="2" style="left: 31%; top: 18%;">2</button>
@@ -232,7 +232,7 @@
 
               <template id="pitch-template-wiese2">
                 <div class="pitch-detail-canvas">
-                  <img class="pitch-detail-photo" src="./assets/ZoneWiese2.png" alt="Wiese 2 Detailansicht">
+                  <img data-c-img="zone-photo-wiese2" class="pitch-detail-photo" src="./assets/ZoneWiese2.png" alt="Wiese 2 Detailansicht">
                   <div class="pitch-detail-overlay">
                     <button type="button" class="pitch-point" data-pitch-number="6" style="left: 12%; top: 18%;">6</button>
                     <button type="button" class="pitch-point" data-pitch-number="7" style="left: 28%; top: 18%;">7</button>
@@ -251,7 +251,7 @@
 
               <template id="pitch-template-wiese3">
                 <div class="pitch-detail-canvas">
-                  <img class="pitch-detail-photo" src="./assets/ZoneWiese3.png" alt="Wiese 3 Detailansicht">
+                  <img data-c-img="zone-photo-wiese3" class="pitch-detail-photo" src="./assets/ZoneWiese3.png" alt="Wiese 3 Detailansicht">
                   <div class="pitch-detail-overlay">
                     <button type="button" class="pitch-point" data-pitch-number="15" style="left: 14%; top: 22%;">15</button>
                     <button type="button" class="pitch-point" data-pitch-number="16" style="left: 34%; top: 22%;">16</button>
@@ -266,7 +266,7 @@
 
               <template id="pitch-template-see">
                 <div class="pitch-detail-canvas">
-                  <img class="pitch-detail-photo" src="./assets/ZoneSee.png" alt="Seeplätze Detailansicht">
+                  <img data-c-img="zone-photo-see" class="pitch-detail-photo" src="./assets/ZoneSee.png" alt="Seeplätze Detailansicht">
                   <div class="pitch-detail-overlay">
                     <button type="button" class="pitch-point" data-pitch-number="1" style="left: 10%; top: 12%;">1</button>
                     <button type="button" class="pitch-point" data-pitch-number="2" style="left: 20.53%; top: 14.08%;">2</button>
@@ -306,8 +306,8 @@
 
           <div class="booking-notes-grid">
             <article class="note-card">
-              <h3>Hinweise zur Anfrage</h3>
-              <ul class="feature-list compact">
+              <h3 data-c="buchen-h3-1">Hinweise zur Anfrage</h3>
+              <ul data-c="buchen-list-1" data-c-type="list" class="feature-list compact">
                 <li>Bitte hier Ihre Daten eintragen.</li>
                 <li>Die Buchung wird erst durch unsere Rückantwort wirksam.</li>
                 <li>Bei kurzfristigen Buchungen für denselben Tag bitte anrufen.</li>
@@ -317,11 +317,11 @@
               </ul>
             </article>
 
-            <article class="note-card"><h3>Kontakt und Reservierung</h3>
-              <p>
+            <article class="note-card"><h3 data-c="buchen-h3-2">Kontakt und Reservierung</h3>
+              <p data-c="buchen-p-5">
                 Anfragen zu Reservierungen und Buchungen werden direkt über das Formular gespeichert.
                 In dringenden Fällen ist telefonische Rückfrage natürlich ebenfalls möglich.</p>
-              <p class="booking-inline-links">
+              <p data-c="buchen-p-6" class="booking-inline-links">
                 <a href="tel:+4366488530524">+43 664 885 305 24</a>
                 <a href="https://hiasenhof-thiersee.at/download/2021/Lageplan_Hiasenhof.pdf" target="_blank" rel="noreferrer">
                   Lageplan als PDF
@@ -392,9 +392,9 @@
         <div class="footer-brand">
           <img class="footer-logo" src="./assets/HiasenHofLogo.png" alt="Hiasen Hof Logo">
           <div>
-          <p class="eyebrow">Kontakt</p>
-          <h2>Hiasen Hof - Thiersee</h2>
-          <p>Daniel Kaindl, Seebauern 2, A-6335 Thiersee</p>
+          <p data-c="footer-eyebrow" class="eyebrow">Kontakt</p>
+          <h2 data-c="footer-title">Hiasen Hof - Thiersee</h2>
+          <p data-c="footer-address">Daniel Kaindl, Seebauern 2, A-6335 Thiersee</p>
           </div>
         </div>
         <div class="footer-links">

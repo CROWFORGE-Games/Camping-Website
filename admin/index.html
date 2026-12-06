@@ -85,15 +85,17 @@
                 <button id="save-prices" type="button">Preise speichern</button>
               </div>
             </div>
+            <p class="status" id="prices-status"></p>
             <div class="table-wrap">
               <table>
                 <thead>
                   <tr>
-                    <th>Key</th>
                     <th>Bezeichnung</th>
-                    <th>Betrag</th>
+                    <th>Englisch</th>
+                    <th>Betrag €</th>
                     <th>Kategorie</th>
                     <th>Einheit</th>
+                    <th>Platzwahl</th>
                     <th></th>
                   </tr>
                 </thead>
@@ -134,30 +136,29 @@
           <section class="panel section-view hidden" id="section-pages">
             <div class="panel-head">
               <div>
-                <p class="eyebrow">Edit-Modus</p>
+                <p class="eyebrow">Texte &amp; Bilder</p>
                 <h1>Website-Inhalte</h1>
               </div>
-            </div>
-            <div class="editor-layout">
-              <div class="editor-sidebar">
-                <label>
-                  <span>Seite auswählen</span>
-                  <select id="page-selector"></select>
-                </label>
-                <label>
-                  <span>Bild hochladen</span>
-                  <input id="image-upload" type="file" accept="image/*" />
-                </label>
-                <p class="status" id="upload-status"></p>
-                <button id="reload-page" class="secondary" type="button">Neu laden</button>
-                <button id="save-page" type="button">Seite speichern</button>
-                <button id="reset-page" class="secondary" type="button" title="Alle gespeicherten Änderungen verwerfen und Basis-Vorlage wiederherstellen">Auf Vorlage zurücksetzen</button>
-              </div>
-              <div class="editor-main">
-                <textarea id="page-editor" spellcheck="false"></textarea>
-                <p class="status" id="page-status"></p>
+              <div class="inline-actions">
+                <a id="open-page-live" class="button-link secondary" href="/" target="_blank" rel="noopener">Seite ansehen / direkt bearbeiten</a>
+                <button id="save-content" type="button">Änderungen speichern</button>
               </div>
             </div>
+            <p class="content-help">
+              Leeres Feld = Standardtext der Vorlage. Englisch leer lassen = automatische Übersetzung
+              (wurde nur Deutsch geändert, zeigt die englische Seite den neuen deutschen Text).
+              Formatierung: &lt;strong&gt;fett&lt;/strong&gt;, &lt;em&gt;kursiv&lt;/em&gt;, &lt;a href="…"&gt;Link&lt;/a&gt;.
+              Aufzählungen: ein Punkt pro Zeile.
+            </p>
+            <div class="content-toolbar">
+              <label>
+                <span>Seite</span>
+                <select id="page-selector"></select>
+              </label>
+              <p class="status" id="page-status"></p>
+            </div>
+            <div id="content-images" class="content-images"></div>
+            <div id="content-fields" class="content-fields"></div>
           </section>
 
           <section class="panel section-view hidden" id="section-settings">

@@ -146,6 +146,7 @@ button.ghost {
 .menu {
   display: grid;
   gap: 0.55rem;
+  align-content: start;
 }
 
 .menu-button {
@@ -434,4 +435,42 @@ tbody select {
   .grid-two {
     grid-template-columns: 1fr;
   }
+}
+
+/* ─── Website-Inhalte ─────────────────────────────────────────────────────── */
+.muted { color: rgba(22, 48, 57, 0.6); font-size: 0.9rem; }
+
+.button-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.7rem 1rem;
+  border-radius: 999px;
+  font-weight: 700;
+  text-decoration: none;
+  cursor: pointer;
+  background: rgba(22, 48, 57, 0.1);
+  color: inherit;
+}
+
+.content-help { margin: 0 0 1rem; line-height: 1.5; color: rgba(22, 48, 57, 0.75); }
+
+.content-toolbar { display: flex; flex-wrap: wrap; gap: 1rem; align-items: end; margin-bottom: 1rem; }
+.content-toolbar label { display: grid; gap: 0.35rem; min-width: 16rem; }
+
+.content-images { display: grid; grid-template-columns: repeat(auto-fill, minmax(18rem, 1fr)); gap: 1rem; margin-bottom: 1.25rem; }
+.content-image { display: grid; grid-template-columns: 7rem 1fr; gap: 0.9rem; align-items: start; padding: 0.8rem; border-radius: 1rem; background: rgba(22, 48, 57, 0.05); }
+.content-image p { margin: 0.25rem 0 0.6rem; }
+.content-image-preview { aspect-ratio: 4 / 3; border-radius: 0.7rem; background: rgba(22, 48, 57, 0.12) center / cover no-repeat; display: grid; place-items: center; font-size: 0.8rem; color: rgba(22, 48, 57, 0.6); }
+
+.content-fields { display: grid; gap: 0.8rem; }
+.content-field { padding: 0.9rem; border-radius: 1rem; border: 1px solid rgba(22, 48, 57, 0.1); }
+.content-field.is-changed { border-color: rgba(63, 93, 79, 0.55); background: rgba(63, 93, 79, 0.05); }
+.content-field-default { margin: 0 0 0.6rem; line-height: 1.45; }
+.content-field-inputs { display: grid; grid-template-columns: 1fr 1fr; gap: 0.8rem; }
+.content-field-inputs label { display: grid; gap: 0.3rem; font-size: 0.85rem; font-weight: 600; }
+.content-field-inputs textarea { min-height: 0; font-size: 0.95rem; }
+
+@media (max-width: 760px) {
+  .content-field-inputs { grid-template-columns: 1fr; }
 }

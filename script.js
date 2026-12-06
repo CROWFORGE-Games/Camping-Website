@@ -49,6 +49,12 @@ let currentLanguage = (() => {
   }
 
   const storedLanguage = localStorage.getItem(LANGUAGE_STORAGE_KEY);
+  if (storedLanguage === "en") {
+    // Der Server rendert die Sprache aus ?lang= (inkl. gepflegter englischer Texte).
+    const url = new URL(window.location.href);
+    url.searchParams.set("lang", "en");
+    window.location.replace(url.href);
+  }
   return storedLanguage === "en" ? "en" : "de";
 })();
 
@@ -128,6 +134,10 @@ let availabilityIsLoading = false;
 
 const formatCurrency = (value) => currencyFormatter.format(value);
 const t = (de, en) => (currentLanguage === "en" ? en : de);
+
+const escapeAttrValue = (value) =>
+  String(value ?? "").replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+
 const findPrice = (key) => Number(bootstrapData.prices.find((price) => price.key === key)?.amount || 0);
 const escapeHtml = (value) =>
   String(value || "")
@@ -539,7 +549,9 @@ const getZoneDisplayName = (zone) => normalizedZoneMeta[zone]?.title || zone;
 const formatPitchLabel = (zone, number) => `${getZoneDisplayName(zone)}, Stellplatz ${number}`;
 const getPitchTemplate = (zone) => document.querySelector(`#pitch-template-${zone}`);
 const getPriceLabel = (key, fallback) => {
-  const label = bootstrapData.prices.find((price) => price.key === key)?.label || fallback;
+  const price = bootstrapData.prices.find((entry) => entry.key === key);
+  if (currentLanguage === "en" && price?.labelEn) return price.labelEn;
+  const label = price?.label || fallback;
   return currentLanguage === "en" ? translatePriceLabel(label) : label;
 };
 const getFallbackLayout = (zone) => fallbackPitchLayouts[zone] || [];
@@ -863,7 +875,7 @@ const renderPricingTable = () => {
     .map(
       (price) => `
         <div class="pricing-row">
-          <span>${currentLanguage === "en" ? translatePriceLabel(price.label) : price.label}</span>
+          <span>${escapeAttrValue(currentLanguage === "en" ? price.labelEn || translatePriceLabel(price.label) : price.label)}</span>
           <strong>${formatCurrency(Number(price.amount || 0))}</strong>
         </div>
       `,
@@ -884,7 +896,7 @@ const renderBookingPitchOptions = () => {
     .map((price) => {
       const value = getPitchOptionValue(price);
       const checked = selectedValues.has(value) ? ' checked=""' : "";
-      return `<label><input type="checkbox" name="pitch" value="${value}"${checked}> ${currentLanguage === "en" ? translatePriceLabel(price.label) : price.label}</label>`;
+      return `<label><input type="checkbox" name="pitch" value="${value}"${checked}> ${escapeAttrValue(currentLanguage === "en" ? price.labelEn || translatePriceLabel(price.label) : price.label)}</label>`;
     })
     .join("");
 };
@@ -1691,7 +1703,29 @@ const editorState = {
   drag: null,
   justDragged: false,
   panelOpen: false,
+  // Ungespeicherte Änderungen (nur Abweichungen, Schlüssel aus data-c / data-c-img / data-c-bg)
+  pending: { texts: {}, images: {}, pitchPositions: {} },
 };
+
+const pendingChangeCount = () =>
+  Object.keys(editorState.pending.texts).length +
+  Object.keys(editorState.pending.images).length +
+  Object.values(editorState.pending.pitchPositions).reduce((sum, zone) => sum + Object.keys(zone).length, 0);
+
+const updateSaveButtonState = () => {
+  const button = document.querySelector("#site-editor-save");
+  if (!button) return;
+  const count = pendingChangeCount();
+  button.textContent = count ? `Änderungen speichern (${count})` : "Keine Änderungen";
+  button.disabled = count === 0;
+};
+
+window.addEventListener("beforeunload", (event) => {
+  if (pendingChangeCount() > 0) {
+    event.preventDefault();
+    event.returnValue = "";
+  }
+});
 
 const AUTH_CACHE_KEY = "siteEditorHasSession";
 const AUTH_CACHE_EMAIL_KEY = "siteEditorUserEmail";
@@ -1877,9 +1911,16 @@ const STATIC_TRANSLATIONS = {
   ],
 };
 
+// Vom Admin gepflegte Texte (data-i18n-skip) nie automatisch übersetzen.
+const isContentLocked = (element) =>
+  Boolean(element.closest?.("[data-i18n-skip]") || element.querySelector?.("[data-i18n-skip]"));
+
 const applyTextTranslation = (selector, value) => {
   const elements = document.querySelectorAll(selector);
   elements.forEach((element) => {
+    if (isContentLocked(element)) {
+      return;
+    }
     if (!element.dataset.i18nOriginalText) {
       element.dataset.i18nOriginalText = element.textContent;
     }
@@ -1919,6 +1960,9 @@ const applyExactTextTranslations = () => {
   const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT, {
     acceptNode(node) {
       if (!node.parentElement || ["SCRIPT", "STYLE"].includes(node.parentElement.tagName)) {
+        return NodeFilter.FILTER_REJECT;
+      }
+      if (node.parentElement.closest("[data-i18n-skip]")) {
         return NodeFilter.FILTER_REJECT;
       }
       return NodeFilter.FILTER_ACCEPT;
@@ -2229,58 +2273,18 @@ const buildAdminInquiries = (adminData = {}) => {
   ].sort((a, b) => String(b.createdAt || "").localeCompare(String(a.createdAt || ""), "de"));
 };
 
-const editableSelectors = [
-  "main .page-hero-inner",
-  "main .hero-home-copy",
-  "main .section-heading",
-  "main .overview-card",
-  "main .immersive-copy",
-  "main .utility-card",
-  "main .experience-card",
-  "main .info-strip > div",
-  "main .note-card",
-  "main .booking-plan-card",
-  "main .pricing-notes .note-card",
-];
-
-const imageEditableSelectors = [
-  "img.brand-logo",
-  "main img",
-  ".pitch-template-store img",
-  "main .hero-home",
-  "main .page-hero",
-  "main .immersive-card",
-];
-
-const collectEditableTargets = () => {
-  const unique = new Set();
-  editableSelectors.forEach((selector) => {
-    document.querySelectorAll(selector).forEach((element) => {
-      if (!element.closest(".pitch-template-store")) {
-        unique.add(element);
-      }
-    });
-  });
-  return [...unique];
-};
-
-const collectLinkEditableTargets = () => {
-  return Array.from(document.querySelectorAll("main .link-list")).filter(
-    (element) => !element.closest(".pitch-template-store"),
+// Editierbar ist, was die Vorlage markiert (siehe lib/content.js).
+const collectEditableTargets = () =>
+  Array.from(document.querySelectorAll("[data-c]")).filter(
+    (element) => !element.matches(".link-list") && !element.closest("[data-editor-ui]"),
   );
-};
 
-const collectImageEditableTargets = () => {
-  const unique = new Set();
-  imageEditableSelectors.forEach((selector) => {
-    document.querySelectorAll(selector).forEach((element) => {
-      if (!element.closest("[data-editor-ui]")) {
-        unique.add(element);
-      }
-    });
-  });
-  return [...unique];
-};
+const collectLinkEditableTargets = () => Array.from(document.querySelectorAll(".link-list[data-c]"));
+
+const collectImageEditableTargets = () =>
+  Array.from(document.querySelectorAll("[data-c-img], [data-c-bg]")).filter(
+    (element) => !element.closest("[data-editor-ui]"),
+  );
 
 const editorHtml = `
   <div class="site-editor" data-editor-ui hidden>
@@ -2300,7 +2304,7 @@ const editorHtml = `
           <button type="button" class="editor-language-button" data-language="en">EN</button>
         </div>
         <button type="button" id="site-editor-enable">Edit-Modus</button>
-        <button type="button" id="site-editor-save">Seite speichern</button>
+        <button type="button" id="site-editor-save" disabled>Keine Änderungen</button>
         <button type="button" id="site-editor-prices">Preise bearbeiten</button>
         <button type="button" id="site-editor-contact-requests"><span data-button-label>Anfragen</span><span class="site-editor-badge" id="site-editor-contact-requests-badge" hidden>0</span></button>
         <button type="button" id="site-editor-settings">Einstellungen</button>
@@ -2315,8 +2319,10 @@ const editorHtml = `
       <div class="site-editor-modal-header">
         <h3 id="site-editor-modal-title">Inhalt bearbeiten</h3>
       </div>
+      <p class="site-editor-modal-hint" id="site-editor-modal-hint"></p>
       <div id="site-editor-modal-input" contenteditable="true"></div>
       <div class="site-editor-modal-actions">
+        <button type="button" id="site-editor-modal-reset">Standardtext</button>
         <button type="button" id="site-editor-modal-cancel" data-editor-close>Abbrechen</button>
         <button type="button" id="site-editor-modal-save">&Uuml;bernehmen</button>
       </div>
@@ -2328,6 +2334,7 @@ const editorHtml = `
       <h3>Preise bearbeiten</h3>
       <div class="site-price-table" id="site-price-table"></div>
       <button type="button" id="site-price-add">Preis hinzuf&uuml;gen</button>
+      <p class="site-price-status" id="site-price-status" aria-live="polite"></p>
       <div class="site-editor-modal-actions">
         <button type="button" id="site-price-cancel" data-price-close>Schlie&szlig;en</button>
         <button type="button" id="site-price-save">Preise speichern</button>
@@ -2402,34 +2409,6 @@ const initPublicEditorShell = () => {
   document.body.insertAdjacentHTML("beforeend", editorHtml);
 };
 
-const stripEditorUi = (root) => {
-  root.querySelectorAll("[data-editor-ui], .editor-pencil, .editor-upload, .pitch-detail-save").forEach((node) =>
-    node.remove(),
-  );
-  root.body?.classList.remove("is-editor-active");
-  root.body?.style?.removeProperty("overflow");
-  root.querySelectorAll(".editor-target").forEach((node) => node.classList.remove("editor-target"));
-  root.querySelectorAll("[contenteditable]").forEach((node) => node.removeAttribute("contenteditable"));
-  root.querySelectorAll(".pitch-detail-modal").forEach((modal) => {
-    modal.hidden = true;
-  });
-  root.querySelectorAll("#pitch-detail-map").forEach((map) => {
-    map.innerHTML = "";
-  });
-  root.querySelectorAll(".editor-image-wrap").forEach((wrap) => {
-    const image = wrap.querySelector("img");
-    if (image) {
-      wrap.replaceWith(image);
-    }
-  });
-};
-
-const serializeCurrentPage = () => {
-  const clone = document.documentElement.cloneNode(true);
-  stripEditorUi(clone);
-  return `<!DOCTYPE html>\n${clone.outerHTML}`;
-};
-
 const createEditorButton = (className, label, onClick) => {
   const button = document.createElement("button");
   button.type = "button";
@@ -2446,34 +2425,6 @@ const createEditorButton = (className, label, onClick) => {
   button.dataset.editorUi = "true";
   button.addEventListener("click", onClick);
   return button;
-};
-
-const resolveBackgroundTarget = (element) => {
-  if (element.matches(".hero-home")) {
-    return {
-      target: element.querySelector(".hero-backdrop") || element,
-      background: (url) =>
-        `linear-gradient(110deg, rgba(9, 28, 35, 0.84), rgba(10, 25, 31, 0.44)), url("${url}") center/cover`,
-    };
-  }
-
-  if (element.matches(".page-hero")) {
-    return {
-      target: element,
-      background: (url) =>
-        `linear-gradient(110deg, rgba(9, 28, 35, 0.88), rgba(10, 25, 31, 0.5)), url("${url}") center/cover`,
-    };
-  }
-
-  if (element.matches(".immersive-card")) {
-    return {
-      target: element,
-      background: (url) =>
-        `linear-gradient(180deg, rgba(12, 26, 31, 0.08), rgba(12, 26, 31, 0.82)), url("${url}") center/cover`,
-    };
-  }
-
-  return null;
 };
 
 const addEditorPencils = () => {
@@ -2505,17 +2456,16 @@ const addEditorPencils = () => {
   });
 
   collectImageEditableTargets().forEach((element) => {
-    const backgroundTarget = resolveBackgroundTarget(element);
-    if (backgroundTarget) {
+    if (element.matches("[data-c-bg]")) {
       if (element.querySelector(":scope > .editor-upload")) {
         return;
       }
       element.classList.add("editor-target");
       element.appendChild(
-        createEditorButton("editor-upload", "Datei hochladen", async (event) => {
+        createEditorButton("editor-upload", "Bild ändern", async (event) => {
           event.preventDefault();
           event.stopPropagation();
-          await replaceVisual(backgroundTarget);
+          await replaceVisual(element);
         }),
       );
       return;
@@ -2529,10 +2479,10 @@ const addEditorPencils = () => {
     wrap.className = "editor-image-wrap editor-target";
     image.parentNode.insertBefore(wrap, image);
     wrap.appendChild(image);
-    const button = createEditorButton("editor-upload", "Datei hochladen", async (event) => {
+    const button = createEditorButton("editor-upload", "Bild ändern", async (event) => {
       event.preventDefault();
       event.stopPropagation();
-      await replaceVisual({ target: image });
+      await replaceVisual(image);
     });
     wrap.appendChild(button);
   });
@@ -2541,19 +2491,75 @@ const addEditorPencils = () => {
 const removeEditorPencils = () => {
   document.querySelectorAll(".editor-pencil, .editor-upload").forEach((button) => button.remove());
   document.querySelectorAll(".editor-target").forEach((node) => node.classList.remove("editor-target"));
+  document.querySelectorAll(".editor-image-wrap").forEach((wrap) => {
+    const image = wrap.querySelector("img");
+    if (image) wrap.replaceWith(image);
+  });
+};
+
+const cleanEditorHtml = (element) => {
+  const clone = element.cloneNode(true);
+  clone.querySelectorAll(".editor-pencil, .editor-upload, [data-editor-ui]").forEach((node) => node.remove());
+  return clone.innerHTML.trim();
+};
+
+const isListField = (element) => element.dataset.cType === "list";
+
+// Änderung vormerken und auf alle Vorkommen auf der Seite anwenden (z. B. Fußzeile).
+const setPendingText = (key, value, html) => {
+  editorState.pending.texts[key] = value;
+  document.querySelectorAll(`[data-c="${CSS.escape(key)}"]`).forEach((node) => {
+    node.innerHTML = html;
+    node.setAttribute("data-i18n-skip", "");
+  });
+  updateSaveButtonState();
+  if (editorState.active) {
+    addEditorPencils();
+  }
 };
 
 const openContentEditor = (element) => {
   const modal = document.querySelector("#site-editor-modal");
   const input = document.querySelector("#site-editor-modal-input");
   const title = document.querySelector("#site-editor-modal-title");
+  const hint = document.querySelector("#site-editor-modal-hint");
   editorState.currentTarget = element;
-  title.textContent = "Inhalt bearbeiten";
-  input.innerHTML = element.innerHTML
-    .replace(/<button class="editor-pencil"[\s\S]*<\/button>/g, "")
-    .replace(/<button class="editor-upload"[\s\S]*<\/button>/g, "")
-    .trim();
+  title.textContent = isListField(element) ? "Aufzählung bearbeiten" : "Text bearbeiten";
+  const languageNote = currentLanguage === "en" ? "Englische Fassung" : "Deutsche Fassung";
+  const shared = element.dataset.c.startsWith("footer-") ? " · gilt für alle Seiten" : "";
+  const enNote = currentLanguage === "de" ? " · Englisch danach unter EN prüfen" : "";
+  hint.textContent = `${languageNote}${shared}${isListField(element) ? " · Enter = neuer Punkt" : ""}${enNote}`;
+  input.innerHTML = isListField(element) ? `<ul>${cleanEditorHtml(element)}</ul>` : cleanEditorHtml(element);
   modal.hidden = false;
+  input.focus();
+};
+
+const applyContentEditor = () => {
+  const element = editorState.currentTarget;
+  if (!element) return;
+  const input = document.querySelector("#site-editor-modal-input");
+  const key = element.dataset.c;
+  if (isListField(element)) {
+    let items = Array.from(input.querySelectorAll("li")).map((li) => li.innerHTML.trim());
+    if (!items.length) {
+      items = input.innerHTML.split(/<br\s*\/?>|<\/?div>|<\/?p>/i).map((item) => item.trim());
+    }
+    items = items.filter((item) => item.replace(/<[^>]+>|&nbsp;/g, "").trim());
+    setPendingText(key, items, items.map((item) => `<li>${item}</li>`).join(""));
+  } else {
+    const html = input.innerHTML.trim();
+    setPendingText(key, html, html);
+  }
+  closeContentEditor();
+};
+
+const resetContentEditor = () => {
+  const element = editorState.currentTarget;
+  if (!element) return;
+  editorState.pending.texts[element.dataset.c] = null;
+  updateSaveButtonState();
+  closeContentEditor();
+  setEditorStatusMessage("Standardtext wird nach dem Speichern wiederhergestellt.");
 };
 
 const closeContentEditor = () => {
@@ -2570,13 +2576,14 @@ const renderLinksEditor = (element) => {
     return;
   }
 
+  const escapeValue = (value) => String(value).replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
   const links = Array.from(element.querySelectorAll("a"));
   table.innerHTML = links
     .map(
       (link, index) => `
         <div class="site-price-row" data-link-row="${index}">
-          <input type="text" data-link-label value="${String(link.textContent || "").trim()}" />
-          <input type="url" data-link-url value="${String(link.getAttribute("href") || "").trim()}" />
+          <input type="text" data-link-label value="${escapeValue(String(link.textContent || "").trim())}" />
+          <input type="url" data-link-url value="${escapeValue(String(link.getAttribute("href") || "").trim())}" />
           <button type="button" class="site-price-remove">L&ouml;schen</button>
         </div>
       `,
@@ -2613,51 +2620,80 @@ const saveLinksEditor = () => {
   }
 
   const rows = Array.from(document.querySelectorAll("[data-link-row]"));
-  editorState.currentLinkTarget.innerHTML = rows
+  const linksHtml = rows
     .map((row) => {
       const label = String(row.querySelector("[data-link-label]").value || "").trim();
       const url = String(row.querySelector("[data-link-url]").value || "").trim();
       if (!label || !url) {
         return "";
       }
-      return `<a href="${url}" target="_blank" rel="noreferrer">${label}</a>`;
+      const esc = (value) => value.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
+      return `<a href="${esc(url)}" target="_blank" rel="noreferrer">${esc(label)}</a>`;
     })
     .filter(Boolean)
-    .join("");
+    .join("\n");
 
+  const key = editorState.currentLinkTarget.dataset.c;
   closeLinksEditor();
-  if (editorState.active) {
-    addEditorPencils();
-  }
+  setPendingText(key, linksHtml, linksHtml);
 };
 
-const replaceVisual = async ({ target, background }) => {
+const uploadImageFile = async (file) => {
+  const formData = new FormData();
+  formData.append("image", file);
+  let response;
+  try {
+    response = await fetch("/api/admin/upload-image", { method: "POST", body: formData, credentials: "same-origin" });
+  } catch (_error) {
+    throw new Error("Server nicht erreichbar.");
+  }
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    throw new Error(data.error || "Upload fehlgeschlagen.");
+  }
+  return data.url;
+};
+
+// Bild austauschen: hochladen, Vorschau setzen, Änderung vormerken.
+const replaceVisual = (element) => {
   const picker = document.createElement("input");
   picker.type = "file";
-  picker.accept = "image/*";
+  picker.accept = "image/jpeg,image/png,image/webp,image/gif";
   picker.addEventListener("change", async () => {
     if (!picker.files || picker.files.length === 0) {
       return;
     }
-    const formData = new FormData();
-    formData.append("image", picker.files[0]);
-    const response = await fetch("/api/admin/upload-image", {
-      method: "POST",
-      body: formData,
-      credentials: "same-origin",
-    });
-    const data = await response.json();
-    if (!response.ok) {
-      throw new Error(data.error || "Upload fehlgeschlagen.");
-    }
-    if (target.tagName === "IMG") {
-      target.src = data.url;
+    setEditorStatusMessage("Bild wird hochgeladen …");
+    let url;
+    try {
+      url = await uploadImageFile(picker.files[0]);
+    } catch (error) {
+      setEditorStatusMessage(error.message);
       return;
     }
 
-    if (typeof background === "function") {
-      target.style.background = background(data.url);
+    if (element.matches("[data-c-img]")) {
+      const key = element.dataset.cImg;
+      editorState.pending.images[key] = url;
+      element.src = url;
+      // Detailbilder liegen zusätzlich in <template>-Vorlagen
+      document.querySelectorAll("template").forEach((template) => {
+        template.content.querySelectorAll(`[data-c-img="${CSS.escape(key)}"]`).forEach((img) => {
+          img.src = url;
+        });
+      });
+    } else {
+      let key = element.dataset.cBg;
+      const fallback = element.dataset.cFallback;
+      if (fallback && window.confirm("Dieses Bild als Kopfbild für ALLE Seiten verwenden?\n\nOK = alle Seiten · Abbrechen = nur diese Seite")) {
+        editorState.pending.images[key] = null;
+        key = fallback;
+      }
+      editorState.pending.images[key] = url;
+      element.style.setProperty("--c-bg", `url("${url}")`);
     }
+    updateSaveButtonState();
+    setEditorStatusMessage("Bild hochgeladen – zum Übernehmen „Änderungen speichern“.");
   });
   picker.click();
 };
@@ -2724,80 +2760,111 @@ const syncActiveDetailPositionsToTemplate = (zone = activeDetailZone) => {
   });
 };
 
+// Preise, die der Preisrechner fest braucht (siehe REQUIRED_PRICE_KEYS im Server)
+const REQUIRED_PRICE_KEYS = ["adult", "touristTaxAdult", "child", "seeNight", "seeWeek", "oneNightHighSeason"];
+
+const priceEditorRow = (price, index) => {
+  const required = REQUIRED_PRICE_KEYS.includes(price.key);
+  return `
+        <div class="site-price-row" data-price-row="${index}" data-price-key="${escapeAttrValue(price.key)}" data-price-category="${escapeAttrValue(price.category || "misc")}" data-price-selection-value="${escapeAttrValue(price.selectionValue || "")}">
+          <input type="text" data-price-label value="${escapeAttrValue(price.label)}" placeholder="Bezeichnung" aria-label="Bezeichnung" />
+          <input type="text" data-price-label-en value="${escapeAttrValue(price.labelEn || "")}" placeholder="English (optional)" aria-label="Bezeichnung Englisch" />
+          <input type="number" step="0.01" min="0" data-price-amount value="${Number(price.amount || 0)}" aria-label="Betrag in Euro" />
+          <select data-price-unit aria-label="Einheit">
+            <option value="night"${price.unit !== "flat" ? " selected" : ""}>pro Nacht</option>
+            <option value="flat"${price.unit === "flat" ? " selected" : ""}>pauschal</option>
+          </select>
+          <label class="site-price-flag"><input type="checkbox" data-price-booking-option-toggle ${isBookingOptionPrice(price) ? "checked" : ""}> Bei Platzwahl anzeigen</label>
+          ${required
+            ? '<span class="site-price-required" title="Wird vom Preisrechner verwendet">Pflicht</span>'
+            : '<button type="button" class="site-price-remove">L&ouml;schen</button>'}
+        </div>
+      `;
+};
+
+const bindPriceRemoveButtons = (table) => {
+  table.querySelectorAll(".site-price-remove").forEach((button) => {
+    button.onclick = () => button.closest("[data-price-row]").remove();
+  });
+};
+
 const renderPublicPriceEditor = () => {
   const table = document.querySelector("#site-price-table");
   if (!table) {
     return;
   }
-  table.innerHTML = bootstrapData.prices
-    .map(
-      (price, index) => `
-        <div class="site-price-row" data-price-row="${index}" data-price-key="${price.key}" data-price-category="${price.category}" data-price-unit="${price.unit}" data-price-booking-option="${isBookingOptionPrice(price) ? "true" : "false"}" data-price-selection-value="${price.selectionValue || ""}">
-          <input type="text" data-price-label value="${price.label}" />
-          <input type="number" step="0.01" data-price-amount value="${Number(price.amount || 0)}" />
-          <label class="site-price-flag"><input type="checkbox" data-price-booking-option-toggle ${isBookingOptionPrice(price) ? "checked" : ""}> Bei Platzwahl anzeigen</label>
-          <button type="button" class="site-price-remove">L&ouml;schen</button>
-        </div>
-      `,
-    )
-    .join("");
-
-  table.querySelectorAll(".site-price-remove").forEach((button) => {
-    button.addEventListener("click", () => {
-      button.closest("[data-price-row]").remove();
-    });
-  });
+  table.innerHTML = bootstrapData.prices.map(priceEditorRow).join("");
+  bindPriceRemoveButtons(table);
+  const status = document.querySelector("#site-price-status");
+  if (status) status.textContent = "";
 };
 
 const savePublicPrices = async () => {
+  const status = document.querySelector("#site-price-status");
+  const saveButton = document.querySelector("#site-price-save");
   const prices = Array.from(document.querySelectorAll("[data-price-row]")).map((row, index) => {
-    const input = row.querySelector("[data-price-amount]");
-    const labelInput = row.querySelector("[data-price-label]");
-    const bookingOptionToggle = row.querySelector("[data-price-booking-option-toggle]");
+    const label = String(row.querySelector("[data-price-label]").value || "").trim();
     const key = row.dataset.priceKey || `custom_${Date.now()}_${index}`;
-    const label = String(labelInput.value || "").trim();
     return {
       key,
       label,
-      amount: Number(input.value || 0),
+      labelEn: String(row.querySelector("[data-price-label-en]")?.value || "").trim(),
+      amount: Number(row.querySelector("[data-price-amount]").value || 0),
       category: row.dataset.priceCategory || "misc",
-      unit: row.dataset.priceUnit || "night",
-      bookingOption: Boolean(bookingOptionToggle?.checked),
+      unit: row.querySelector("[data-price-unit]")?.value || "night",
+      bookingOption: Boolean(row.querySelector("[data-price-booking-option-toggle]")?.checked),
       // Bestehenden Auswahlwert behalten: bereits gespeicherte Anfragen und
       // Preiszuordnung hängen daran. Nur neue Preise bekommen das Label.
       selectionValue: row.dataset.priceSelectionValue || label || key,
     };
   });
-  const result = await publicApi("/api/admin/prices", {
-    method: "PUT",
-    body: JSON.stringify({ prices }),
-  });
-  bootstrapData.prices = result.prices;
-  renderPricingTable();
-  renderBookingPitchOptions();
-  updateBookingEstimate();
-  if (editorState.active) {
-    addEditorPencils();
+  if (prices.some((price) => !price.label)) {
+    if (status) status.textContent = "Jeder Preis braucht eine Bezeichnung.";
+    return;
   }
-  document.querySelector("#site-price-modal").hidden = true;
-  const status = document.querySelector("#site-editor-status");
-  if (status) {
-    status.textContent = "Preise gespeichert.";
+  if (saveButton) saveButton.disabled = true;
+  if (status) status.textContent = "Speichere …";
+  try {
+    const result = await publicApi("/api/admin/prices", {
+      method: "PUT",
+      body: JSON.stringify({ prices }),
+    });
+    bootstrapData.prices = result.prices;
+    renderPricingTable();
+    renderBookingPitchOptions();
+    updateBookingEstimate();
+    document.querySelector("#site-price-modal").hidden = true;
+    setEditorStatusMessage("Preise gespeichert.");
+  } catch (error) {
+    if (status) status.textContent = `Nicht gespeichert: ${error.message}`;
+  } finally {
+    if (saveButton) saveButton.disabled = false;
   }
 };
 
-const saveCurrentPage = async () => {
-  syncActiveDetailPositionsToTemplate();
-  closePitchDetail();
-  const slug = pageSlugFromPath();
-  const content = serializeCurrentPage();
-  await publicApi(`/api/admin/pages/${slug}`, {
-    method: "PUT",
-    body: JSON.stringify({ content, lang: currentLanguage }),
-  });
-  const status = document.querySelector("#site-editor-status");
-  if (status) {
-    status.textContent = "Seite gespeichert.";
+const saveContentChanges = async () => {
+  if (pendingChangeCount() === 0) {
+    return;
+  }
+  const button = document.querySelector("#site-editor-save");
+  if (button) button.disabled = true;
+  setEditorStatusMessage("Speichere …");
+  try {
+    await publicApi("/api/admin/content", {
+      method: "PUT",
+      body: JSON.stringify({ lang: currentLanguage, ...editorState.pending }),
+    });
+    const hadReset = Object.values(editorState.pending.texts).some((value) => value === null) ||
+      Object.values(editorState.pending.images).some((value) => value === null);
+    editorState.pending = { texts: {}, images: {}, pitchPositions: {} };
+    updateSaveButtonState();
+    setEditorStatusMessage("Gespeichert. Die Änderungen sind sofort online.");
+    if (hadReset) {
+      window.location.reload();
+    }
+  } catch (error) {
+    updateSaveButtonState();
+    setEditorStatusMessage(`Nicht gespeichert: ${error.message}`);
   }
 };
 
@@ -3135,6 +3202,12 @@ document.addEventListener("pointerup", () => {
     source.style.top = button.style.top;
   }
   syncActiveDetailPositionsToTemplate(activeDetailZone);
+  if (editorState.drag.moved) {
+    const zone = activeDetailZone;
+    editorState.pending.pitchPositions[zone] = editorState.pending.pitchPositions[zone] || {};
+    editorState.pending.pitchPositions[zone][button.textContent.trim()] = { left: button.style.left, top: button.style.top };
+    updateSaveButtonState();
+  }
   editorState.justDragged = Boolean(editorState.drag.moved);
   window.setTimeout(() => {
     editorState.justDragged = false;
@@ -3296,23 +3369,10 @@ const initPublicEditor = async () => {
     }),
   );
 
-  document.querySelector("#site-editor-modal-save").addEventListener("click", () => {
-    if (editorState.currentTarget) {
-      editorState.currentTarget.innerHTML = document.querySelector("#site-editor-modal-input").innerHTML;
-      closeContentEditor();
-      if (editorState.active) {
-        addEditorPencils();
-      }
-    }
-  });
+  document.querySelector("#site-editor-modal-save").addEventListener("click", applyContentEditor);
+  document.querySelector("#site-editor-modal-reset").addEventListener("click", resetContentEditor);
 
-  detailSaveButton?.addEventListener("click", async () => {
-    await saveCurrentPage();
-    const status = document.querySelector("#site-editor-status");
-    if (status) {
-      status.textContent = "Button-Positionen gespeichert.";
-    }
-  });
+  detailSaveButton?.addEventListener("click", saveContentChanges);
 
   document.querySelector("#site-price-save").addEventListener("click", savePublicPrices);
   document.querySelector("#site-links-save").addEventListener("click", saveLinksEditor);
@@ -3336,18 +3396,10 @@ const initPublicEditor = async () => {
     const table = document.querySelector("#site-price-table");
     table.insertAdjacentHTML(
       "beforeend",
-      `
-        <div class="site-price-row" data-price-row="new" data-price-key="custom_${Date.now()}" data-price-category="misc" data-price-unit="night">
-          <input type="text" data-price-label value="Neuer Preis" />
-          <input type="number" step="0.01" data-price-amount value="0" />
-          <label class="site-price-flag"><input type="checkbox" data-price-booking-option-toggle> Bei Platzwahl anzeigen</label>
-          <button type="button" class="site-price-remove">L&ouml;schen</button>
-        </div>
-      `,
+      priceEditorRow({ key: `custom_${Date.now()}`, label: "", amount: 0, category: "misc", unit: "night", bookingOption: false }, "new"),
     );
-    table.querySelector(".site-price-row:last-child .site-price-remove").addEventListener("click", (event) => {
-      event.currentTarget.closest("[data-price-row]").remove();
-    });
+    bindPriceRemoveButtons(table);
+    table.querySelector(".site-price-row:last-child [data-price-label]").focus();
   });
 
   loginForm.addEventListener("submit", async (event) => {
@@ -3413,7 +3465,8 @@ const initPublicEditor = async () => {
     updatePitchDetailEditorUi();
   });
 
-  saveButton.addEventListener("click", saveCurrentPage);
+  saveButton.addEventListener("click", saveContentChanges);
+  updateSaveButtonState();
 
   priceButton.addEventListener("click", () => {
     renderPublicPriceEditor();

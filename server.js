@@ -18,6 +18,7 @@ const webPush = require("web-push");
 const repo = require("./lib/repo");
 const mailer = require("./lib/mailer");
 const authService = require("./lib/auth");
+const content = require("./lib/content");
 const { bucket, projectId, databaseId } = require("./lib/firebase");
 
 const ROOT_DIR = __dirname;
@@ -464,7 +465,6 @@ const toClientInquiry = ({ type, updatedAt, ...entry }) => ({
 
 // ─── Editierbare Seiten ──────────────────────────────────────────────────────
 
-const editableFileBySlug = (slug) => EDITABLE_FILES.find((entry) => entry.slug === slug);
 const normalizeLanguage = (value) => (String(value || "").trim().toLowerCase() === "en" ? "en" : "de");
 const templateCache = new Map();
 const readTemplate = (file) => {
@@ -474,12 +474,8 @@ const readTemplate = (file) => {
   return templateCache.get(file);
 };
 
-const readEditablePage = async (slug, language = "de") => {
-  const entry = editableFileBySlug(slug);
-  if (!entry) return null;
-  const stored = await repo.getPage(slug, normalizeLanguage(language));
-  return { ...entry, content: stored || readTemplate(entry.file) };
-};
+// Bekannte editierbare Felder aus den Vorlagen (data-c, data-c-img, data-c-bg)
+const CONTENT_FIELDS = content.createContentModel(ROOT_DIR, EDITABLE_FILES);
 
 // Wird auf jede ausgelieferte Seite angewendet – auch auf im Editor gespeicherte
 // Fassungen aus Firestore, die alte <head>-Inhalte mitbringen können.
@@ -489,7 +485,7 @@ const FONT_PRELOADS = [
 ]
   .map((href) => `<link rel="preload" href="${href}" as="font" type="font/woff2" crossorigin>`)
   .join("\n    ");
-const HERO_IMAGE_URL = "https://hiasenhof-thiersee.at/wp-content/uploads/2021/09/header_hiasenhof.jpg";
+const DEFAULT_HERO_IMAGE_URL = "https://hiasenhof-thiersee.at/wp-content/uploads/2021/09/header_hiasenhof.jpg";
 
 const languageSwitchHtml = (language) => {
   const button = (code) =>
@@ -497,12 +493,17 @@ const languageSwitchHtml = (language) => {
   return `<div class="language-switch" aria-label="Sprache">${button("de")}${button("en")}</div>`;
 };
 
-const enhancePublicHtml = (html, language) => {
+const enhancePublicHtml = (html, language, heroImageUrl = DEFAULT_HERO_IMAGE_URL) => {
   let out = String(html || "");
   // Google Fonts entfernen (Schriften liegen jetzt selbst unter /assets/fonts).
   out = out.replace(/\s*<link[^>]+(?:fonts\.googleapis\.com|fonts\.gstatic\.com)[^>]*>/gi, "");
   if (!out.includes('rel="preload" href="/assets/fonts/')) {
-    const headExtras = `${FONT_PRELOADS}\n    <link rel="preconnect" href="https://hiasenhof-thiersee.at">\n    <link rel="preload" href="${HERO_IMAGE_URL}" as="image">`;
+    const heroOrigin = /^https:\/\//.test(heroImageUrl) ? new URL(heroImageUrl).origin : "";
+    const headExtras = [
+      FONT_PRELOADS,
+      heroOrigin ? `<link rel="preconnect" href="${heroOrigin}">` : "",
+      `<link rel="preload" href="${heroImageUrl.replace(/"/g, "&quot;")}" as="image">`,
+    ].filter(Boolean).join("\n    ");
     out = out.replace(/<link rel="stylesheet" href="\.\/styles\.css"\s*\/?>/i, (match) => `${headExtras}\n    ${match}`);
   }
   // Sprachumschalter direkt im HTML, damit der Header nach dem Laden nicht springt.
@@ -523,18 +524,52 @@ const enhancePublicHtml = (html, language) => {
   return out;
 };
 
+const escapeHtml = (value) => String(value ?? "")
+  .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+
+const formatEuro = (amount) =>
+  `€&nbsp;${Number(amount || 0).toLocaleString("de-AT", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+
+// Preisliste serverseitig, damit sie sofort (ohne JS) stimmt.
+const renderPriceRows = (prices, lang) => prices
+  .map((price) => `
+        <div class="pricing-row">
+          <span>${escapeHtml(lang === "en" && price.labelEn ? price.labelEn : price.label)}</span>
+          <strong>${formatEuro(price.amount)}</strong>
+        </div>`)
+  .join("");
+
+const toTelHref = (phone) => `tel:${String(phone || "").replace(/[^\d+]/g, "")}`;
+
+const applyDynamicData = (html, { prices, settings, lang }) => {
+  let out = html.replace(/(<!--prices-->)[\s\S]*?(<!--\/prices-->)/, (_m, open, close) => `${open}${renderPriceRows(prices, lang)}\n      ${close}`);
+  // Kontaktdaten aus den Einstellungen (wie updateContactLinks im Browser)
+  const phone = settings.bookingPhone || BOOKING_PHONE;
+  const email = settings.bookingRecipientEmail || BOOKING_RECIPIENT_EMAIL;
+  out = out.replace(/<a\b([^>]*?)href="tel:[^"]*"([^>]*)>[\s\S]*?<\/a>/g, (_m, before, after) =>
+    `<a${before}href="${escapeHtml(toTelHref(phone))}"${after}>${escapeHtml(phone)}</a>`);
+  out = out.replace(/<a\b([^>]*?)href="mailto:[^"]*"([^>]*)>([\s\S]*?)<\/a>/g, (_m, before, after, text) =>
+    `<a${before}href="mailto:${escapeHtml(email)}"${after}>${/class="[^"]*\bbutton\b/.test(before + after) ? text : escapeHtml(email)}</a>`);
+  return out;
+};
+
 const publicPageContent = async (file, language = "de") => {
   const lang = normalizeLanguage(language);
   const entry = EDITABLE_FILES.find((e) => e.file === file);
-  if (entry) {
-    try {
-      const stored = await repo.getPage(entry.slug, lang);
-      if (stored) return enhancePublicHtml(stored, lang);
-    } catch (error) {
-      console.error("Seiteninhalt konnte nicht geladen werden, Vorlage wird genutzt.", error);
+  let html = readTemplate(file);
+  let heroImageUrl = DEFAULT_HERO_IMAGE_URL;
+  try {
+    const [siteContent, prices, settings] = await Promise.all([repo.getContent(), loadPrices(), loadSettings()]);
+    html = content.applyContent(html, siteContent, lang);
+    html = applyDynamicData(html, { prices, settings, lang });
+    if (entry) {
+      heroImageUrl = siteContent.images[`${entry.slug}-hero`] || siteContent.images.hero || DEFAULT_HERO_IMAGE_URL;
+      if (heroImageUrl.startsWith("/uploads/") || heroImageUrl.startsWith("./")) heroImageUrl = heroImageUrl.replace(/^\.\//, "/");
     }
+  } catch (error) {
+    console.error("Inhalte konnten nicht geladen werden, Vorlage wird genutzt.", error);
   }
-  return enhancePublicHtml(readTemplate(file), lang);
+  return enhancePublicHtml(html, lang, heroImageUrl);
 };
 
 // ─── Web Push ────────────────────────────────────────────────────────────────
@@ -1148,7 +1183,6 @@ app.get("/api/admin/bootstrap", requireAuth, asyncRoute(async (req, res) => {
     bookings: inquiries.filter((entry) => entry.type === "booking").map(toClientInquiry),
     contactRequests: inquiries.filter((entry) => entry.type === "contact").map(toClientInquiry),
     users,
-    editablePages: EDITABLE_FILES.map(({ slug, label, file }) => ({ slug, label, file })),
     vapidPublicKey: keys ? keys.publicKey : "",
   });
 }));
@@ -1167,6 +1201,12 @@ app.put("/api/admin/settings", requireAuth, asyncRoute(async (req, res) => {
   res.json({ ok: true, settings: await loadSettings() });
 }));
 
+// Diese Preise nutzt der Preisrechner (Website + App) fest – sie dürfen
+// umbenannt und geändert, aber nicht gelöscht werden.
+const REQUIRED_PRICE_KEYS = ["adult", "touristTaxAdult", "child", "seeNight", "seeWeek", "oneNightHighSeason"];
+const PRICE_CATEGORIES = ["person", "pitch", "surcharge", "misc"];
+const PRICE_UNITS = ["night", "flat"];
+
 app.put("/api/admin/prices", requireAuth, asyncRoute(async (req, res) => {
   const incoming = Array.isArray((req.body || {}).prices) ? req.body.prices : [];
   // Nicht mitgeschickte Felder (z. B. aus der /admin-Tabelle) vom bestehenden
@@ -1181,12 +1221,16 @@ app.put("/api/admin/prices", requireAuth, asyncRoute(async (req, res) => {
       const bookingOption = typeof price.bookingOption === "boolean"
         ? price.bookingOption
         : typeof existing.bookingOption === "boolean" ? existing.bookingOption : false;
+      const category = String(price.category || existing.category || "misc");
+      const unit = String(price.unit || existing.unit || "night");
+      const labelEn = price.labelEn !== undefined ? String(price.labelEn || "").trim() : String(existing.labelEn || "");
       return {
         key,
         label,
-        amount: Number.isFinite(Number(price.amount)) ? Number(price.amount) : 0,
-        category: String(price.category || existing.category || "misc"),
-        unit: String(price.unit || existing.unit || "night"),
+        ...(labelEn ? { labelEn } : {}),
+        amount: Number.isFinite(Number(price.amount)) ? Math.round(Number(price.amount) * 100) / 100 : NaN,
+        category: PRICE_CATEGORIES.includes(category) ? category : "misc",
+        unit: PRICE_UNITS.includes(unit) ? unit : "night",
         bookingOption,
         selectionValue: String(price.selectionValue || existing.selectionValue || label || key).trim(),
       };
@@ -1196,6 +1240,18 @@ app.put("/api/admin/prices", requireAuth, asyncRoute(async (req, res) => {
       seen.add(price.key);
       return true;
     });
+
+  const invalid = prices.find((price) => !Number.isFinite(price.amount) || price.amount < 0 || price.amount > 10000);
+  if (invalid) {
+    res.status(400).json({ error: `Ungültiger Betrag bei "${invalid.label}".` });
+    return;
+  }
+  const missing = REQUIRED_PRICE_KEYS.filter((key) => existingByKey.has(key) && !seen.has(key));
+  if (missing.length) {
+    const labels = missing.map((key) => existingByKey.get(key).label || key).join(", ");
+    res.status(400).json({ error: `Diese Preise braucht der Preisrechner, sie können nicht gelöscht werden: ${labels}` });
+    return;
+  }
 
   await repo.replacePrices(prices);
   res.json({ ok: true, prices: await loadPrices() });
@@ -1227,39 +1283,25 @@ app.put("/api/admin/pitches", requireAuth, asyncRoute(async (req, res) => {
   res.json({ ok: true, pitches: await loadPitches() });
 }));
 
-app.get("/api/admin/pages/:slug", requireAuth, asyncRoute(async (req, res) => {
-  const page = await readEditablePage(req.params.slug, req.query.lang);
-  if (!page) {
-    res.status(404).json({ error: "Seite nicht gefunden." });
-    return;
-  }
-  res.json(page);
+// ─── Website-Inhalte ─────────────────────────────────────────────────────────
+
+app.get("/api/admin/content", requireAuth, asyncRoute(async (_req, res) => {
+  res.json({
+    fields: [...CONTENT_FIELDS.values()],
+    pages: EDITABLE_FILES.map(({ slug, label }) => ({ slug, label })),
+    content: await repo.getContent(),
+  });
 }));
 
-app.put("/api/admin/pages/:slug", requireAuth, asyncRoute(async (req, res) => {
-  const entry = editableFileBySlug(req.params.slug);
-  if (!entry) {
-    res.status(404).json({ error: "Seite nicht gefunden." });
+app.put("/api/admin/content", requireAuth, asyncRoute(async (req, res) => {
+  const body = req.body || {};
+  const { update, errors, lang } = content.normalizeContentUpdate(body, CONTENT_FIELDS, normalizeLanguage(body.lang));
+  if (errors.length) {
+    res.status(400).json({ error: errors.join(" · ") });
     return;
   }
-  const content = String((req.body || {}).content || "");
-  if (Buffer.byteLength(content, "utf8") > 900 * 1024) {
-    res.status(413).json({ error: "Seite ist zu groß (max. 900 KB)." });
-    return;
-  }
-  await repo.savePage(entry.slug, normalizeLanguage(req.body.lang || req.query.lang), content, req.user.email);
-  res.json({ ok: true });
-}));
-
-app.delete("/api/admin/pages/:slug", requireAuth, asyncRoute(async (req, res) => {
-  const entry = editableFileBySlug(req.params.slug);
-  if (!entry) {
-    res.status(404).json({ error: "Seite nicht gefunden." });
-    return;
-  }
-  const lang = normalizeLanguage(req.query.lang);
-  await repo.deletePage(entry.slug, lang);
-  res.json({ ok: true, message: `Seite "${entry.label}" (${lang}) wurde auf die Basis-Vorlage zurückgesetzt.` });
+  await repo.updateContent(update, lang, req.user.email);
+  res.json({ ok: true, content: await repo.getContent() });
 }));
 
 app.post("/api/admin/users", requireAuth, async (req, res) => {
