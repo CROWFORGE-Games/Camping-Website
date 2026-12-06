@@ -2326,48 +2326,6 @@ label:has(select[required]) > span::after,
   margin-top: 1.5rem;
 }
 
-.editor-target {
-  position: relative;
-}
-
-.editor-pencil {
-  position: absolute;
-  top: 0.55rem;
-  right: 0.55rem;
-  width: 2.3rem;
-  height: 2.3rem;
-  padding: 0;
-  border: 0;
-  border-radius: 50%;
-  background: rgba(22, 48, 57, 0.9);
-  color: #fff;
-  cursor: pointer;
-  z-index: 3;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  transition: transform 0.2s ease, background-color 0.2s ease, box-shadow 0.2s ease;
-}
-
-.editor-pencil:hover,
-.editor-pencil:focus-visible {
-  transform: translateY(-1px) scale(1.04);
-  background: rgba(22, 48, 57, 1);
-  box-shadow: 0 10px 20px rgba(22, 48, 57, 0.28);
-}
-
-.editor-pencil-icon {
-  display: inline-flex;
-  width: 1rem;
-  height: 1rem;
-}
-
-.editor-pencil-icon svg {
-  width: 100%;
-  height: 100%;
-  fill: currentColor;
-}
-
 .sr-only {
   position: absolute;
   width: 1px;
@@ -2378,31 +2336,6 @@ label:has(select[required]) > span::after,
   clip: rect(0, 0, 0, 0);
   white-space: nowrap;
   border: 0;
-}
-
-.editor-upload {
-  position: absolute;
-  top: 0.55rem;
-  right: 0.55rem;
-  min-height: 2.2rem;
-  padding: 0.55rem 0.85rem;
-  border: 0;
-  border-radius: 999px;
-  background: rgba(22, 48, 57, 0.92);
-  color: #fff;
-  font: inherit;
-  font-size: 0.82rem;
-  font-weight: 700;
-  cursor: pointer;
-  z-index: 3;
-}
-
-.editor-image-wrap {
-  display: inline-block;
-}
-
-.site-header .editor-image-wrap {
-  display: inline-flex;
 }
 
 .pitch-button {
@@ -4074,4 +4007,201 @@ body.is-editor-active .pitch-detail-overlay .pitch-point {
   .zone-map .zone-map-lake {
     display: none;
   }
+}
+
+/* ─── Edit-Modus: Hover-Rahmen, Inline-Bearbeitung, Leiste ───────────────── */
+.editor-hover-box[hidden],
+.editor-toolbar[hidden],
+.editor-bar[hidden],
+.editor-toolbar [hidden] {
+  display: none !important;
+}
+
+.editor-hover-box {
+  position: fixed;
+  z-index: 9000;
+  pointer-events: none;
+  border: 2px dashed var(--sun);
+  border-radius: 10px;
+  background: rgba(212, 123, 83, 0.06);
+  transition: left 80ms ease, top 80ms ease, width 80ms ease, height 80ms ease;
+}
+
+.editor-hover-box.is-image {
+  border-style: solid;
+  background: rgba(15, 47, 56, 0.18);
+}
+
+.editor-hover-label {
+  position: absolute;
+  top: -0.95rem;
+  left: 0.6rem;
+  padding: 0.18rem 0.6rem;
+  border-radius: 999px;
+  background: var(--sun);
+  color: #fff;
+  font: 600 0.72rem/1.4 "Sora", system-ui, sans-serif;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+  box-shadow: 0 4px 12px rgba(14, 35, 42, 0.18);
+}
+
+.editor-hover-box.is-image .editor-hover-label {
+  top: auto;
+  left: auto;
+  right: 0.75rem;
+  bottom: 0.75rem;
+  padding: 0.4rem 0.85rem;
+  font-size: 0.8rem;
+}
+
+body.is-editor-active [data-c],
+body.is-editor-active [data-c-img] {
+  cursor: text;
+}
+
+body.is-editor-active [data-c-img] {
+  cursor: pointer;
+}
+
+.editor-editing {
+  outline: 2px solid var(--sun);
+  outline-offset: 6px;
+  width: fit-content;
+  min-width: 2ch;
+  border-radius: 6px;
+  cursor: text;
+  caret-color: var(--sun);
+}
+
+.editor-editing:focus {
+  outline: 2px solid var(--sun);
+}
+
+.editor-changed:not(.editor-editing) {
+  outline: 2px solid rgba(63, 93, 79, 0.65);
+  outline-offset: 4px;
+  border-radius: 6px;
+}
+
+.editor-toolbar {
+  position: fixed;
+  z-index: 9100;
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.3rem;
+  border-radius: 999px;
+  background: var(--surface-strong);
+  border: 1px solid var(--line);
+  box-shadow: 0 12px 30px rgba(14, 35, 42, 0.18);
+  font: 500 0.82rem/1 "Sora", system-ui, sans-serif;
+}
+
+.editor-toolbar button {
+  border: 0;
+  border-radius: 999px;
+  padding: 0.5rem 0.75rem;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  cursor: pointer;
+}
+
+.editor-toolbar button:hover {
+  background: rgba(22, 48, 57, 0.07);
+}
+
+.editor-toolbar button.is-primary {
+  background: var(--bg-deep);
+  color: #fff;
+}
+
+.editor-toolbar-sep {
+  width: 1px;
+  align-self: stretch;
+  margin: 0.25rem 0.2rem;
+  background: var(--line);
+}
+
+.editor-bar {
+  position: fixed;
+  z-index: 9050;
+  left: 50%;
+  bottom: 1.25rem;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.45rem 0.45rem 0.45rem 1.1rem;
+  border-radius: 999px;
+  background: var(--bg-deep);
+  color: #f7f3ed;
+  box-shadow: 0 16px 40px rgba(14, 35, 42, 0.3);
+  font: 500 0.85rem/1.2 "Sora", system-ui, sans-serif;
+  white-space: nowrap;
+}
+
+.editor-bar-count {
+  color: var(--sand);
+  font-weight: 600;
+}
+
+.editor-bar button {
+  border: 0;
+  border-radius: 999px;
+  padding: 0.6rem 1rem;
+  font: 600 0.85rem/1 "Sora", system-ui, sans-serif;
+  cursor: pointer;
+}
+
+.editor-bar-save {
+  background: linear-gradient(135deg, var(--sand), var(--sun));
+  color: #201714;
+}
+
+.editor-bar-save:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.editor-bar-exit {
+  background: rgba(255, 255, 255, 0.12);
+  color: #fff;
+}
+
+@media (max-width: 720px) {
+  .editor-bar {
+    left: 0.6rem;
+    right: 0.6rem;
+    bottom: 0.6rem;
+    transform: none;
+    justify-content: space-between;
+  }
+
+  .editor-bar-hint {
+    display: none;
+  }
+
+  .editor-toolbar {
+    left: 0.6rem !important;
+    right: 0.6rem;
+    top: auto !important;
+    bottom: 4.6rem;
+    justify-content: flex-start;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    border-radius: 999px;
+  }
+
+  .editor-toolbar button {
+    padding: 0.5rem 0.6rem;
+    flex: none;
+  }
+}
+
+/* Im Edit-Modus übernimmt die Leiste unten (Speichern/Beenden) – der Admin-Knopf stört dort nur */
+body.is-editor-active .site-editor-toggle,
+body.is-editor-active .site-editor-panel {
+  display: none;
 }

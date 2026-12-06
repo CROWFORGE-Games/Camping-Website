@@ -1751,6 +1751,10 @@ const updateSaveButtonState = () => {
   const count = pendingChangeCount();
   button.textContent = count ? `Änderungen speichern (${count})` : "Keine Änderungen";
   button.disabled = count === 0;
+  const barSave = document.querySelector("#editor-bar-save");
+  if (barSave) barSave.disabled = count === 0;
+  const barCount = document.querySelector("#editor-bar-count");
+  if (barCount) barCount.textContent = count ? `${count} ungespeichert` : "";
 };
 
 window.addEventListener("beforeunload", (event) => {
@@ -2346,21 +2350,6 @@ const editorHtml = `
       </div>
     </div>
   </div>
-  <div class="site-editor-modal" id="site-editor-modal" data-editor-ui hidden>
-    <div class="site-editor-modal-backdrop" data-editor-close></div>
-    <div class="site-editor-modal-dialog">
-      <div class="site-editor-modal-header">
-        <h3 id="site-editor-modal-title">Inhalt bearbeiten</h3>
-      </div>
-      <p class="site-editor-modal-hint" id="site-editor-modal-hint"></p>
-      <div id="site-editor-modal-input" contenteditable="true"></div>
-      <div class="site-editor-modal-actions">
-        <button type="button" id="site-editor-modal-reset">Standardtext</button>
-        <button type="button" id="site-editor-modal-cancel" data-editor-close>Abbrechen</button>
-        <button type="button" id="site-editor-modal-save">&Uuml;bernehmen</button>
-      </div>
-    </div>
-  </div>
   <div class="site-editor-modal" id="site-price-modal" data-editor-ui hidden>
     <div class="site-editor-modal-backdrop" data-price-close></div>
     <div class="site-editor-modal-dialog site-editor-modal-dialog-wide">
@@ -2442,98 +2431,300 @@ const initPublicEditorShell = () => {
   document.body.insertAdjacentHTML("beforeend", editorHtml);
 };
 
-const createEditorButton = (className, label, onClick) => {
-  const button = document.createElement("button");
-  button.type = "button";
-  button.className = className;
-  if (className === "editor-pencil") {
-    button.setAttribute("aria-label", label);
-    button.innerHTML =
-      '<span class="editor-pencil-icon" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><path d="M3 17.25V21h3.75L17.8 9.94l-3.75-3.75L3 17.25zm14.71-9.04a1.003 1.003 0 0 0 0-1.42l-2.5-2.5a1.003 1.003 0 0 0-1.42 0l-1.96 1.96 3.75 3.75 2.13-1.79z"/></svg></span><span class="sr-only">' +
-      label +
-      "</span>";
-  } else {
-    button.textContent = label;
+// ─── Edit-Modus: Hover-Rahmen + Bearbeiten direkt im Text ──────────────────
+// Keine Buttons pro Element: Ein einziger Rahmen folgt der Maus und zeigt, was
+// ein Klick bearbeitet. Texte werden an Ort und Stelle editiert (contenteditable),
+// Bilder per Klick ausgetauscht. Ziele werden über elementsFromPoint gesucht,
+// damit auch Bilder unter Overlays (z. B. Kopfbild hinter Text) erreichbar sind.
+
+const TEXT_TARGET_SELECTOR = "[data-c]";
+const IMAGE_TARGET_SELECTOR = "[data-c-img], [data-c-bg]";
+const INTERACTIVE_SELECTOR = "a, button, input, select, textarea, label, summary, [role='button'], [role='link'], svg";
+const SINGLE_LINE_TAGS = new Set(["H1", "H2", "H3", "H4", "A", "STRONG", "SPAN"]);
+
+const isEditorUiNode = (node) => Boolean(node?.closest?.("[data-editor-ui]"));
+
+// Fläche des tatsächlichen Textes (nicht der ganzen Blockbreite), damit der
+// Rahmen eng am Text sitzt und daneben das Kopfbild erreichbar bleibt.
+const contentRect = (element) => {
+  const range = document.createRange();
+  range.selectNodeContents(element);
+  const rect = range.getBoundingClientRect();
+  return rect.width && rect.height ? rect : element.getBoundingClientRect();
+};
+
+const pointInRect = (x, y, rect, tolerance = 8) =>
+  x >= rect.left - tolerance && x <= rect.right + tolerance && y >= rect.top - tolerance && y <= rect.bottom + tolerance;
+
+const findEditTargetAt = (x, y) => {
+  const stack = document.elementsFromPoint(x, y);
+  for (const node of stack) {
+    if (isEditorUiNode(node)) return null;
+    const text = node.closest(TEXT_TARGET_SELECTOR);
+    if (text && !text.closest(".pitch-template-store") && (text === editorState.editing?.element || pointInRect(x, y, contentRect(text)))) {
+      return { kind: text.matches(".link-list") ? "links" : "text", element: text };
+    }
+    // Ein Bedien-Element (Stellplatz-Punkt, Karte, Navigation) liegt obenauf:
+    // dann nichts bearbeiten, damit die Seite bedienbar bleibt.
+    if (node.closest(INTERACTIVE_SELECTOR)) return null;
+    const image = node.closest(IMAGE_TARGET_SELECTOR);
+    if (image) return { kind: "image", element: image };
   }
-  button.dataset.editorUi = "true";
-  button.addEventListener("click", onClick);
-  return button;
+  return null;
+};
+
+const ensureEditorChrome = () => {
+  if (document.querySelector("#editor-hover-box")) return;
+  document.body.insertAdjacentHTML(
+    "beforeend",
+    `
+    <div class="editor-hover-box" id="editor-hover-box" data-editor-ui hidden><span class="editor-hover-label"></span></div>
+    <div class="editor-bar" id="editor-bar" data-editor-ui hidden>
+      <span class="editor-bar-hint">Edit-Modus · Text oder Bild anklicken</span>
+      <span class="editor-bar-count" id="editor-bar-count"></span>
+      <button type="button" class="editor-bar-save" id="editor-bar-save" disabled>Speichern</button>
+      <button type="button" class="editor-bar-exit" id="editor-bar-exit">Beenden</button>
+    </div>
+    <div class="editor-toolbar" id="editor-toolbar" data-editor-ui hidden>
+      <button type="button" data-cmd="bold" title="Fett"><strong>F</strong></button>
+      <button type="button" data-cmd="italic" title="Kursiv"><em>K</em></button>
+      <button type="button" data-cmd="link" title="Link">Link</button>
+      <span class="editor-toolbar-sep" data-format-sep></span>
+      <button type="button" data-cmd="reset" title="Text der Vorlage wiederherstellen">Standardtext</button>
+      <button type="button" data-cmd="cancel">Abbrechen</button>
+      <button type="button" data-cmd="done" class="is-primary">Fertig</button>
+    </div>`,
+  );
+  document.querySelector("#editor-bar-save").addEventListener("click", () => {
+    finishInlineEdit(true);
+    saveContentChanges();
+  });
+  document.querySelector("#editor-bar-exit").addEventListener("click", () => {
+    document.querySelector("#site-editor-enable")?.click();
+  });
+  const toolbar = document.querySelector("#editor-toolbar");
+  // mousedown statt click: sonst verliert der Text die Markierung
+  toolbar.addEventListener("mousedown", (event) => event.preventDefault());
+  toolbar.addEventListener("click", (event) => {
+    const button = event.target.closest("[data-cmd]");
+    if (!button) return;
+    const cmd = button.dataset.cmd;
+    if (cmd === "bold" || cmd === "italic") document.execCommand(cmd);
+    if (cmd === "link") {
+      const url = window.prompt("Link-Adresse (https://…, mailto:…, tel:… oder ./seite.html):", "https://");
+      if (url && url !== "https://") document.execCommand("createLink", false, url.trim());
+    }
+    if (cmd === "reset") resetInlineEdit();
+    if (cmd === "cancel") finishInlineEdit(false);
+    if (cmd === "done") finishInlineEdit(true);
+  });
+};
+
+const positionBox = (box, element, padding = 6, useContent = false) => {
+  const rect = useContent ? contentRect(element) : element.getBoundingClientRect();
+  box.style.left = `${rect.left - padding}px`;
+  box.style.top = `${rect.top - padding}px`;
+  box.style.width = `${rect.width + padding * 2}px`;
+  box.style.height = `${rect.height + padding * 2}px`;
+};
+
+const hideHoverBox = () => {
+  const box = document.querySelector("#editor-hover-box");
+  if (box) box.hidden = true;
+  editorState.hoverTarget = null;
+};
+
+const showHoverBox = (target) => {
+  const box = document.querySelector("#editor-hover-box");
+  if (!box) return;
+  if (!target || target.element === editorState.editing?.element) {
+    hideHoverBox();
+    return;
+  }
+  editorState.hoverTarget = target;
+  box.hidden = false;
+  box.classList.toggle("is-image", target.kind === "image");
+  box.querySelector(".editor-hover-label").textContent =
+    target.kind === "image" ? "Bild ändern" : target.kind === "links" ? "Links bearbeiten" : isListField(target.element) ? "Liste bearbeiten" : "Text bearbeiten";
+  positionBox(box, target.element, target.kind === "image" ? 0 : 6, target.kind !== "image");
+};
+
+const positionToolbar = () => {
+  const toolbar = document.querySelector("#editor-toolbar");
+  const element = editorState.editing?.element;
+  if (!toolbar || !element || toolbar.hidden) return;
+  if (window.matchMedia("(max-width: 720px)").matches) {
+    toolbar.style.left = "";
+    toolbar.style.top = "";
+    return;
+  }
+  const rect = contentRect(element);
+  const height = toolbar.offsetHeight || 44;
+  const top = rect.top - height - 12 > 70 ? rect.top - height - 12 : rect.bottom + 12;
+  const left = Math.max(8, Math.min(rect.left, window.innerWidth - toolbar.offsetWidth - 8));
+  toolbar.style.left = `${left}px`;
+  toolbar.style.top = `${top}px`;
+};
+
+const allowsFormatting = (element) => !/^(H[1-6]|A)$/.test(element.tagName);
+
+const startInlineEdit = (element) => {
+  finishInlineEdit(true);
+  hideHoverBox();
+  editorState.editing = { element, original: element.innerHTML };
+  element.classList.add("editor-editing");
+  element.setAttribute("contenteditable", "true");
+  element.setAttribute("spellcheck", "true");
+  const toolbar = document.querySelector("#editor-toolbar");
+  const formatting = allowsFormatting(element);
+  toolbar.querySelectorAll('[data-cmd="bold"], [data-cmd="italic"], [data-cmd="link"], [data-format-sep]').forEach((node) => {
+    node.hidden = !formatting;
+  });
+  toolbar.hidden = false;
+  element.focus();
+  // Cursor ans Ende setzen
+  const range = document.createRange();
+  range.selectNodeContents(element);
+  range.collapse(false);
+  const selection = window.getSelection();
+  selection.removeAllRanges();
+  selection.addRange(range);
+  positionToolbar();
+};
+
+const readEditedValue = (element) => {
+  if (isListField(element)) {
+    let items = Array.from(element.querySelectorAll("li")).map((li) => li.innerHTML.trim());
+    if (!items.length) {
+      items = element.innerHTML.split(/<br\s*\/?>|<\/?div>|<\/?p>/i).map((item) => item.trim());
+    }
+    items = items.filter((item) => item.replace(/<[^>]+>|&nbsp;/g, "").trim());
+    return { value: items, html: items.map((item) => `<li>${item}</li>`).join("") };
+  }
+  const html = element.innerHTML.replace(/(<br\s*\/?>\s*)+$/i, "").trim();
+  return { value: html, html };
+};
+
+const finishInlineEdit = (commit) => {
+  const editing = editorState.editing;
+  if (!editing) return;
+  const { element, original } = editing;
+  editorState.editing = null;
+  element.removeAttribute("contenteditable");
+  element.removeAttribute("spellcheck");
+  element.classList.remove("editor-editing");
+  const toolbar = document.querySelector("#editor-toolbar");
+  if (toolbar) toolbar.hidden = true;
+  if (!commit) {
+    element.innerHTML = original;
+    return;
+  }
+  if (element.innerHTML.trim() === original.trim()) return;
+  const { value, html } = readEditedValue(element);
+  setPendingText(element.dataset.c, value, html);
+};
+
+const resetInlineEdit = () => {
+  const editing = editorState.editing;
+  if (!editing) return;
+  const key = editing.element.dataset.c;
+  finishInlineEdit(false);
+  editorState.pending.texts[key] = null;
+  document.querySelectorAll(`[data-c="${CSS.escape(key)}"]`).forEach((node) => node.classList.add("editor-changed"));
+  updateSaveButtonState();
+  setEditorStatusMessage("Standardtext wird nach dem Speichern wiederhergestellt.");
+};
+
+const onEditorPointerMove = (event) => {
+  if (!editorState.active || event.pointerType === "touch") return;
+  if (editorState.hoverFrame) return;
+  editorState.hoverFrame = requestAnimationFrame(() => {
+    editorState.hoverFrame = null;
+    showHoverBox(findEditTargetAt(event.clientX, event.clientY));
+  });
+};
+
+const onEditorClick = (event) => {
+  if (!editorState.active || isEditorUiNode(event.target)) return;
+  const editingElement = editorState.editing?.element;
+  if (editingElement && editingElement.contains(event.target)) {
+    // Im bearbeiteten Text: Cursor setzen, Links nicht öffnen
+    if (event.target.closest("a")) event.preventDefault();
+    return;
+  }
+  const target = findEditTargetAt(event.clientX, event.clientY);
+  if (!target) {
+    if (editingElement) finishInlineEdit(true);
+    return;
+  }
+  event.preventDefault();
+  event.stopPropagation();
+  if (target.kind === "text") startInlineEdit(target.element);
+  else if (target.kind === "links") {
+    finishInlineEdit(true);
+    openLinksEditor(target.element);
+  } else {
+    finishInlineEdit(true);
+    replaceVisual(target.element);
+  }
+};
+
+const onEditorKeyDown = (event) => {
+  const editing = editorState.editing;
+  if (!editing) return;
+  if (event.key === "Escape") {
+    event.preventDefault();
+    finishInlineEdit(false);
+    return;
+  }
+  if (event.key === "Enter" && !isListField(editing.element) && (!event.shiftKey || SINGLE_LINE_TAGS.has(editing.element.tagName))) {
+    event.preventDefault();
+    finishInlineEdit(true);
+  }
+};
+
+// Eingefügter Text immer ohne fremde Formatierung
+const onEditorPaste = (event) => {
+  if (!editorState.editing || !editorState.editing.element.contains(event.target)) return;
+  event.preventDefault();
+  const text = (event.clipboardData || window.clipboardData).getData("text/plain");
+  document.execCommand("insertText", false, text.replace(/\s*\n\s*/g, " "));
+};
+
+const onEditorViewportChange = () => {
+  if (editorState.hoverTarget) showHoverBox(editorState.hoverTarget);
+  positionToolbar();
 };
 
 const addEditorPencils = () => {
-  collectEditableTargets().forEach((element) => {
-    if (element.querySelector(":scope > .editor-pencil")) {
-      return;
-    }
-    element.classList.add("editor-target");
-    const button = createEditorButton("editor-pencil", "Edit", (event) => {
-      event.preventDefault();
-      event.stopPropagation();
-      openContentEditor(element);
-    });
-    element.appendChild(button);
-  });
-
-  collectLinkEditableTargets().forEach((element) => {
-    if (element.querySelector(":scope > .editor-pencil")) {
-      return;
-    }
-    element.classList.add("editor-target");
-    element.appendChild(
-      createEditorButton("editor-pencil", "Edit", (event) => {
-        event.preventDefault();
-        event.stopPropagation();
-        openLinksEditor(element);
-      }),
-    );
-  });
-
-  collectImageEditableTargets().forEach((element) => {
-    if (element.matches("[data-c-bg]")) {
-      if (element.querySelector(":scope > .editor-upload")) {
-        return;
-      }
-      element.classList.add("editor-target");
-      element.appendChild(
-        createEditorButton("editor-upload", "Bild ändern", async (event) => {
-          event.preventDefault();
-          event.stopPropagation();
-          await replaceVisual(element);
-        }),
-      );
-      return;
-    }
-
-    const image = element;
-    if (image.closest(".editor-image-wrap")) {
-      return;
-    }
-    const wrap = document.createElement("span");
-    wrap.className = "editor-image-wrap editor-target";
-    image.parentNode.insertBefore(wrap, image);
-    wrap.appendChild(image);
-    const button = createEditorButton("editor-upload", "Bild ändern", async (event) => {
-      event.preventDefault();
-      event.stopPropagation();
-      await replaceVisual(image);
-    });
-    wrap.appendChild(button);
-  });
+  ensureEditorChrome();
+  if (editorState.overlayBound) return;
+  editorState.overlayBound = true;
+  document.addEventListener("pointermove", onEditorPointerMove, { passive: true });
+  document.addEventListener("click", onEditorClick, true);
+  document.addEventListener("keydown", onEditorKeyDown, true);
+  document.addEventListener("paste", onEditorPaste, true);
+  window.addEventListener("scroll", onEditorViewportChange, { passive: true });
+  window.addEventListener("resize", onEditorViewportChange);
+  document.querySelector("#editor-bar").hidden = false;
+  const panel = document.querySelector("#site-editor-panel");
+  if (panel) panel.hidden = true;
+  updateSaveButtonState();
 };
 
 const removeEditorPencils = () => {
-  document.querySelectorAll(".editor-pencil, .editor-upload").forEach((button) => button.remove());
-  document.querySelectorAll(".editor-target").forEach((node) => node.classList.remove("editor-target"));
-  document.querySelectorAll(".editor-image-wrap").forEach((wrap) => {
-    const image = wrap.querySelector("img");
-    if (image) wrap.replaceWith(image);
-  });
-};
-
-const cleanEditorHtml = (element) => {
-  const clone = element.cloneNode(true);
-  clone.querySelectorAll(".editor-pencil, .editor-upload, [data-editor-ui]").forEach((node) => node.remove());
-  return clone.innerHTML.trim();
+  finishInlineEdit(true);
+  hideHoverBox();
+  if (!editorState.overlayBound) return;
+  editorState.overlayBound = false;
+  document.removeEventListener("pointermove", onEditorPointerMove);
+  document.removeEventListener("click", onEditorClick, true);
+  document.removeEventListener("keydown", onEditorKeyDown, true);
+  document.removeEventListener("paste", onEditorPaste, true);
+  window.removeEventListener("scroll", onEditorViewportChange);
+  window.removeEventListener("resize", onEditorViewportChange);
+  const bar = document.querySelector("#editor-bar");
+  if (bar) bar.hidden = true;
 };
 
 const isListField = (element) => element.dataset.cType === "list";
@@ -2544,63 +2735,9 @@ const setPendingText = (key, value, html) => {
   document.querySelectorAll(`[data-c="${CSS.escape(key)}"]`).forEach((node) => {
     node.innerHTML = html;
     node.setAttribute("data-i18n-skip", "");
+    node.classList.add("editor-changed");
   });
   updateSaveButtonState();
-  if (editorState.active) {
-    addEditorPencils();
-  }
-};
-
-const openContentEditor = (element) => {
-  const modal = document.querySelector("#site-editor-modal");
-  const input = document.querySelector("#site-editor-modal-input");
-  const title = document.querySelector("#site-editor-modal-title");
-  const hint = document.querySelector("#site-editor-modal-hint");
-  editorState.currentTarget = element;
-  title.textContent = isListField(element) ? "Aufzählung bearbeiten" : "Text bearbeiten";
-  const languageNote = currentLanguage === "en" ? "Englische Fassung" : "Deutsche Fassung";
-  const shared = element.dataset.c.startsWith("footer-") ? " · gilt für alle Seiten" : "";
-  const enNote = currentLanguage === "de" ? " · Englisch danach unter EN prüfen" : "";
-  hint.textContent = `${languageNote}${shared}${isListField(element) ? " · Enter = neuer Punkt" : ""}${enNote}`;
-  input.innerHTML = isListField(element) ? `<ul>${cleanEditorHtml(element)}</ul>` : cleanEditorHtml(element);
-  modal.hidden = false;
-  input.focus();
-};
-
-const applyContentEditor = () => {
-  const element = editorState.currentTarget;
-  if (!element) return;
-  const input = document.querySelector("#site-editor-modal-input");
-  const key = element.dataset.c;
-  if (isListField(element)) {
-    let items = Array.from(input.querySelectorAll("li")).map((li) => li.innerHTML.trim());
-    if (!items.length) {
-      items = input.innerHTML.split(/<br\s*\/?>|<\/?div>|<\/?p>/i).map((item) => item.trim());
-    }
-    items = items.filter((item) => item.replace(/<[^>]+>|&nbsp;/g, "").trim());
-    setPendingText(key, items, items.map((item) => `<li>${item}</li>`).join(""));
-  } else {
-    const html = input.innerHTML.trim();
-    setPendingText(key, html, html);
-  }
-  closeContentEditor();
-};
-
-const resetContentEditor = () => {
-  const element = editorState.currentTarget;
-  if (!element) return;
-  editorState.pending.texts[element.dataset.c] = null;
-  updateSaveButtonState();
-  closeContentEditor();
-  setEditorStatusMessage("Standardtext wird nach dem Speichern wiederhergestellt.");
-};
-
-const closeContentEditor = () => {
-  const modal = document.querySelector("#site-editor-modal");
-  editorState.currentTarget = null;
-  if (modal) {
-    modal.hidden = true;
-  }
 };
 
 const renderLinksEditor = (element) => {
@@ -2709,6 +2846,7 @@ const replaceVisual = (element) => {
       const key = element.dataset.cImg;
       editorState.pending.images[key] = url;
       element.src = url;
+      element.classList.add("editor-changed");
       // Detailbilder liegen zusätzlich in <template>-Vorlagen
       document.querySelectorAll("template").forEach((template) => {
         template.content.querySelectorAll(`[data-c-img="${CSS.escape(key)}"]`).forEach((img) => {
@@ -2724,6 +2862,7 @@ const replaceVisual = (element) => {
       }
       editorState.pending.images[key] = url;
       element.style.setProperty("--c-bg", `url("${url}")`);
+      element.classList.add("editor-changed");
     }
     updateSaveButtonState();
     setEditorStatusMessage("Bild hochgeladen – zum Übernehmen „Änderungen speichern“.");
@@ -2890,6 +3029,7 @@ const saveContentChanges = async () => {
     const hadReset = Object.values(editorState.pending.texts).some((value) => value === null) ||
       Object.values(editorState.pending.images).some((value) => value === null);
     editorState.pending = { texts: {}, images: {}, pitchPositions: {} };
+    document.querySelectorAll(".editor-changed").forEach((node) => node.classList.remove("editor-changed"));
     updateSaveButtonState();
     setEditorStatusMessage("Gespeichert. Die Änderungen sind sofort online.");
     if (hadReset) {
@@ -3379,7 +3519,6 @@ const initPublicEditor = async () => {
     });
   });
 
-  document.querySelectorAll("[data-editor-close]").forEach((button) => button.addEventListener("click", closeContentEditor));
   document.querySelectorAll("[data-price-close]").forEach((button) =>
     button.addEventListener("click", () => {
       priceModal.hidden = true;
@@ -3403,8 +3542,6 @@ const initPublicEditor = async () => {
     }),
   );
 
-  document.querySelector("#site-editor-modal-save").addEventListener("click", applyContentEditor);
-  document.querySelector("#site-editor-modal-reset").addEventListener("click", resetContentEditor);
 
   detailSaveButton?.addEventListener("click", saveContentChanges);
 
