@@ -39,7 +39,7 @@
           <nav class="menu">
             <button class="menu-button is-active" data-section="overview">Übersicht</button>
             <a class="menu-button menu-link" href="https://camping-app-bl6rxddhbq-ew.a.run.app/" target="_blank" rel="noopener">Anfragen &amp; Gäste ↗</a>
-            <a class="menu-button menu-link" href="https://camping-app-bl6rxddhbq-ew.a.run.app/" target="_blank" rel="noopener">Preise ↗</a>
+            <button class="menu-button" data-section="prices">Preise</button>
             <button class="menu-button" data-section="pitches">Stellplätze</button>
             <button class="menu-button" data-section="pages">Website-Inhalte</button>
             <button class="menu-button" data-section="settings">Einstellungen</button>
@@ -61,7 +61,7 @@
               </div>
             </div>
             <div class="stats-grid" id="stats-grid"></div>
-            <p class="app-hint">Anfragen, Buchungen, Gäste und Preise werden in der <a href="https://camping-app-bl6rxddhbq-ew.a.run.app/" target="_blank" rel="noopener">Camping-App</a> bearbeitet.</p>
+            <p class="app-hint">Anfragen, Buchungen und Gäste werden in der <a href="https://camping-app-bl6rxddhbq-ew.a.run.app/" target="_blank" rel="noopener">Camping-App</a> bearbeitet.</p>
           </section>
 
           <section class="panel section-view hidden" id="section-bookings">
@@ -73,6 +73,16 @@
             </div>
             <div class="booking-filters" id="booking-filters"></div>
             <div class="booking-list" id="bookings-body"></div>
+          </section>
+
+          <section class="panel section-view hidden" id="section-prices">
+            <div class="panel-head">
+              <div>
+                <p class="eyebrow">Gleich wie in der App</p>
+                <h1>Preise &amp; Regeln</h1>
+              </div>
+            </div>
+            <div id="admin-price-editor"><p class="status">Lade Preise …</p></div>
           </section>
 
           <section class="panel section-view hidden" id="section-pitches">
@@ -145,6 +155,16 @@
                 <label><span>Telefon</span><input type="text" name="bookingPhone" /></label>
                 <label><span>Buchungs-E-Mail</span><input type="email" name="bookingRecipientEmail" /></label>
               </div>
+              <h2>Bestätigungsmail an Gäste</h2>
+              <p class="muted">Geht automatisch an jeden, der auf der Website eine Anfrage sendet, in der Sprache des Formulars.
+                Platzhalter: <span id="guest-mail-placeholders"></span>. Leeres Feld = Standardtext.</p>
+              <div class="grid-two">
+                <label><span>Betreff (Deutsch)</span><input type="text" name="guestMailSubjectDe" maxlength="200" /></label>
+                <label><span>Betreff (Englisch)</span><input type="text" name="guestMailSubjectEn" maxlength="200" /></label>
+                <label><span>Text (Deutsch)</span><textarea name="guestMailTextDe" rows="14" maxlength="5000"></textarea></label>
+                <label><span>Text (Englisch)</span><textarea name="guestMailTextEn" rows="14" maxlength="5000"></textarea></label>
+              </div>
+              <button type="button" class="secondary" id="guest-mail-reset">Standardtext einsetzen</button>
               <button type="submit">Einstellungen speichern</button>
               <p class="status" id="settings-status"></p>
             </form>
@@ -189,6 +209,8 @@
       </section>
     </div>
 
+    <script src="/pricing.js" defer></script>
+    <script src="/price-editor.js" defer></script>
     <script src="/admin/app.js" defer></script>
   </body>
 </html>

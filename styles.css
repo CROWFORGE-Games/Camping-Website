@@ -4450,3 +4450,14 @@ body.is-editor-active .site-editor-panel {
     --grass-h: clamp(5.5rem, 15vh, 8.5rem);
   }
 }
+
+/* Preis-Editor im Seiteneditor (Editor-Stile kommen aus price-editor.js) */
+#site-price-modal .site-editor-modal-dialog {
+  max-height: 88vh;
+  margin: 5vh auto;
+  overflow-y: auto;
+}
+
+#site-price-editor {
+  --surface-raised: rgba(250, 248, 243, 0.99);
+}

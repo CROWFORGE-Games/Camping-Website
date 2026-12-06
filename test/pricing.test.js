@@ -208,3 +208,13 @@ test('sanitizePrices: Fehler bei fehlender Bezeichnung, Betrag, Nächte, Zeitrau
   assert.deepEqual(out.map((p) => p.key), ['a', 'b', 'c', 'd', 'ex']);
   assert.match(Pricing.describeRule({ key: 'seeWeek', label: 'x', amount: 10 }), /einmal pro Aufenthalt · nur Seeplatz · ab 7 Nächten/);
 });
+
+test('sanitizePrices behält bei alten Preis-Dokumenten die bisherige Regel', () => {
+  const { prices: out } = Pricing.sanitizePrices(prices);
+  const by = (k) => out.find((p) => p.key === k);
+  assert.equal(by('hund').when, 'qty');
+  assert.equal(by('strom').when, 'check');
+  assert.equal(by('seeWeek').charge, 'unitStay');
+  assert.equal(by('adult').charge, 'adultNight');
+  assert.equal(Pricing.versionOf(out), Pricing.versionOf(prices));
+});

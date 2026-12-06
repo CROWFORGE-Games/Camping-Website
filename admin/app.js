@@ -73,6 +73,37 @@ const setSection = (sectionName) => {
   sections.forEach((section) => {
     section.classList.toggle("hidden", section.id !== `section-${sectionName}`);
   });
+  if (sectionName === "prices") openAdminPriceEditor();
+};
+
+// Preise & Regeln – derselbe Editor wie in der App (price-editor.js)
+let adminPriceEditor = null;
+const openAdminPriceEditor = async () => {
+  const container = document.querySelector("#admin-price-editor");
+  if (!container || !window.PriceEditor) return;
+  try {
+    const data = await api("/api/admin/prices");
+    if (adminPriceEditor) {
+      if (!adminPriceEditor.isDirty()) adminPriceEditor.reset(data.prices, data.version);
+      return;
+    }
+    container.innerHTML = "";
+    const zones = [...new Map((state.bootstrap?.pitches || []).map((p) => [p.zone, p.zoneLabel || p.zone]))];
+    adminPriceEditor = window.PriceEditor.mount(container, {
+      prices: data.prices,
+      version: data.version,
+      zones,
+      save: (prices, version) => api("/api/admin/prices", { method: "PUT", body: JSON.stringify({ prices, version }) }),
+      reload: () => api("/api/admin/prices"),
+      onSaved: (res) => {
+        if (state.bootstrap) state.bootstrap.prices = res.prices;
+        container.insertAdjacentHTML("afterbegin", '<p class="status" data-saved>Preise gespeichert – Website und App sind aktualisiert.</p>');
+        setTimeout(() => container.querySelector("[data-saved]")?.remove(), 4000);
+      },
+    });
+  } catch (error) {
+    container.innerHTML = `<p class="status">Preise konnten nicht geladen werden: ${escHtml(error.message)}</p>`;
+  }
 };
 
 const renderStats = () => {
@@ -334,11 +365,18 @@ const renderUsers = () => {
     .join("");
 };
 
+const GUEST_MAIL_FIELDS = ["guestMailSubjectDe", "guestMailTextDe", "guestMailSubjectEn", "guestMailTextEn"];
+
 const renderSettings = () => {
   const settings = state.bootstrap.settings;
   settingsForm.siteName.value = settings.siteName || "";
   settingsForm.bookingPhone.value = settings.bookingPhone || "";
   settingsForm.bookingRecipientEmail.value = settings.bookingRecipientEmail || "";
+  GUEST_MAIL_FIELDS.forEach((key) => {
+    settingsForm[key].value = settings[key] || "";
+  });
+  const placeholders = document.querySelector("#guest-mail-placeholders");
+  if (placeholders) placeholders.textContent = (state.bootstrap.guestMailPlaceholders || []).join(", ");
 };
 
 // ─── Website-Inhalte (strukturiert: nur Abweichungen von der Vorlage) ─────────
@@ -588,6 +626,14 @@ document.querySelector("#save-content").addEventListener("click", async () => {
   }
 });
 
+document.querySelector("#guest-mail-reset")?.addEventListener("click", () => {
+  const defaults = state.bootstrap?.guestMailDefaults || {};
+  GUEST_MAIL_FIELDS.forEach((key) => {
+    settingsForm[key].value = defaults[key] || "";
+  });
+  settingsStatus.textContent = "Standardtext eingesetzt – zum Übernehmen speichern.";
+});
+
 settingsForm.addEventListener("submit", async (event) => {
   event.preventDefault();
   settingsStatus.textContent = "";
@@ -599,6 +645,7 @@ settingsForm.addEventListener("submit", async (event) => {
       siteName: formData.get("siteName"),
       bookingPhone: formData.get("bookingPhone"),
       bookingRecipientEmail: formData.get("bookingRecipientEmail"),
+      ...Object.fromEntries(GUEST_MAIL_FIELDS.map((key) => [key, formData.get(key) || ""])),
     }),
   });
 

@@ -17,6 +17,7 @@ const webPush = require("web-push");
 
 const repo = require("./lib/repo");
 const mailer = require("./lib/mailer");
+const { GUEST_MAIL_KEYS, GUEST_MAIL_DEFAULTS, GUEST_MAIL_PLACEHOLDERS, guestMailWithDefaults, renderGuestMail } = require("./lib/guest-mail");
 const authService = require("./lib/auth");
 const content = require("./lib/content");
 const Pricing = require("./lib/pricing");
@@ -316,7 +317,7 @@ const sortPitches = (pitches) =>
 
 // ─── Daten aus Firestore (mit Defaults) ──────────────────────────────────────
 
-const SETTING_KEYS = ["siteName", "bookingRecipientEmail", "bookingPhone", "senderName", "cc"];
+const SETTING_KEYS = ["siteName", "bookingRecipientEmail", "bookingPhone", "senderName", "cc", ...GUEST_MAIL_KEYS];
 
 const loadSettings = async () => {
   const stored = await repo.getSettings();
@@ -332,6 +333,8 @@ const loadSettings = async () => {
       settings[key] = String(stored[key]);
     }
   });
+  // Bestätigungsmail: leere Felder = Standardtext
+  Object.assign(settings, guestMailWithDefaults(stored));
   return settings;
 };
 
@@ -700,39 +703,16 @@ const sendContactNotification = (contactRequest) =>
     replyTo: contactRequest.email,
   });
 
-// Eingangsbestätigung an den Gast – bewusst ohne vom Gast frei eingegebene Texte,
+// Eingangsbestätigung an den Gast – Betreff/Text aus den Einstellungen (DE/EN, Platzhalter).
+// Vom Gast frei eingegebene Texte kommen nicht hinein (nur der bereinigte Name),
 // damit das Formular nicht zum Versand beliebiger Inhalte missbraucht werden kann.
 const sendGuestAcknowledgement = async (entry) => {
   const settings = await loadSettings();
-  const isBooking = entry.type === "booking";
-  const lines = [
-    "Guten Tag,",
-    "",
-    isBooking
-      ? "vielen Dank für Ihre Buchungsanfrage. Wir haben sie erhalten und melden uns so bald wie möglich bei Ihnen. Die Anfrage ist noch keine verbindliche Buchung."
-      : "vielen Dank für Ihre Nachricht. Wir haben sie erhalten und melden uns so bald wie möglich bei Ihnen.",
-    "",
-  ];
-  if (isBooking) {
-    lines.push(
-      `Anreise: ${formatDateOnlyForDisplay(entry.arrival)}`,
-      `Abreise: ${formatDateOnlyForDisplay(entry.departure)}`,
-      `Personen: ${entry.adults} Erwachsene, ${entry.children} Kinder`,
-      "",
-    );
-  }
-  lines.push(
-    "Bei Fragen antworten Sie einfach auf diese E-Mail" + (settings.bookingPhone ? ` oder rufen Sie uns an: ${settings.bookingPhone}` : "") + ".",
-    "",
-    "Freundliche Grüße",
-    settings.siteName,
-    "",
-    "Sie erhalten diese Nachricht, weil diese Adresse auf unserer Website angegeben wurde. Falls Sie keine Anfrage gestellt haben, können Sie diese E-Mail ignorieren.",
-  );
+  const { subject, text } = renderGuestMail(entry, settings, entry.lang);
   return mailer.sendMail({
     to: entry.email,
-    subject: isBooking ? `Ihre Buchungsanfrage bei ${settings.siteName}` : `Ihre Nachricht an ${settings.siteName}`,
-    text: lines.join("\n"),
+    subject,
+    text,
     replyTo: settings.bookingRecipientEmail,
     fromName: settings.senderName,
   });
@@ -1008,6 +988,7 @@ app.post("/api/public/bookings", rateLimit(10), asyncRoute(async (req, res) => {
     id: crypto.randomUUID(),
     type: "booking",
     status: "new",
+    lang: body.lang === "en" ? "en" : "de",
     createdAt: new Date().toISOString(),
     name: String(body.name || "").trim(),
     street: String(body.street || "").trim(),
@@ -1115,6 +1096,7 @@ app.post("/api/public/contact", rateLimit(10), asyncRoute(async (req, res) => {
     id: crypto.randomUUID(),
     type: "contact",
     status: "new",
+    lang: body.lang === "en" ? "en" : "de",
     createdAt: new Date().toISOString(),
     name: String(body.name || "").trim(),
     email: String(body.email || "").trim(),
@@ -1227,6 +1209,8 @@ app.get("/api/admin/bootstrap", requireAuth, asyncRoute(async (req, res) => {
     contactRequests: inquiries.filter((entry) => entry.type === "contact").map(toClientInquiry),
     users,
     vapidPublicKey: keys ? keys.publicKey : "",
+    guestMailDefaults: GUEST_MAIL_DEFAULTS,
+    guestMailPlaceholders: GUEST_MAIL_PLACEHOLDERS,
   });
 }));
 
@@ -1235,7 +1219,7 @@ app.put("/api/admin/settings", requireAuth, asyncRoute(async (req, res) => {
   const updates = {};
   SETTING_KEYS.forEach((key) => {
     if (incoming[key] !== undefined && incoming[key] !== null) {
-      updates[key] = String(incoming[key]).trim();
+      updates[key] = String(incoming[key]).trim().slice(0, 5000);
     }
   });
   if (Object.keys(updates).length > 0) {
@@ -1246,7 +1230,32 @@ app.put("/api/admin/settings", requireAuth, asyncRoute(async (req, res) => {
 
 // Diese Preise nutzt der Preisrechner (Website + App) fest – sie dürfen
 // umbenannt und geändert, aber nicht gelöscht werden.
-// Preise werden in der Camping-App bearbeitet (PUT /api/app/prices), hier nur gelesen.
+// Preise bearbeiten – derselbe Editor (price-editor.js) und dieselbe Prüfung wie in der App (PUT /api/app/prices).
+app.get("/api/admin/prices", requireAuth, asyncRoute(async (_req, res) => {
+  const prices = await repo.listPricesFresh();
+  res.json({ prices, version: Pricing.versionOf(prices) });
+}));
+
+app.put("/api/admin/prices", requireAuth, asyncRoute(async (req, res) => {
+  const body = req.body || {};
+  // Gleichzeitiges Bearbeiten (App + Website): nur speichern, wenn die Preise seit dem Laden unverändert sind
+  if (body.version && body.version !== Pricing.versionOf(await repo.listPricesFresh())) {
+    res.status(409).json({ error: "Die Preise wurden inzwischen geändert. Bitte neu laden." });
+    return;
+  }
+  const { prices, errors } = Pricing.sanitizePrices(body.prices);
+  if (errors.length) {
+    res.status(400).json({ error: errors.join(" "), errors });
+    return;
+  }
+  if (!prices.length) {
+    res.status(400).json({ error: "Mindestens eine Preisposition ist nötig." });
+    return;
+  }
+  await repo.replacePrices(prices);
+  const saved = await repo.listPricesFresh();
+  res.json({ ok: true, prices: saved, version: Pricing.versionOf(saved) });
+}));
 
 app.put("/api/admin/pitches", requireAuth, asyncRoute(async (req, res) => {
   const incoming = Array.isArray((req.body || {}).pitches) ? req.body.pitches : [];
@@ -1628,6 +1637,11 @@ PUBLIC_HTML_FILES.forEach((file) => {
 
 app.get("/styles.css", (_req, res) => {
   res.sendFile(path.join(ROOT_DIR, "styles.css"));
+});
+
+app.get("/price-editor.js", (_req, res) => {
+  res.type("application/javascript");
+  res.sendFile(path.join(ROOT_DIR, "lib", "price-editor.js"));
 });
 
 app.get("/pricing.js", (_req, res) => {

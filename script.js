@@ -1613,6 +1613,7 @@ const submitBooking = async () => {
     estimatedTotal: data.get("estimatedTotal"),
     message: data.get("message"),
     website: data.get("website") || "",
+    lang: currentLanguage,
   };
 
   const response = await fetch("/api/public/bookings", {
@@ -1643,6 +1644,7 @@ const submitContactRequest = async () => {
     subject: data.get("subject"),
     message: data.get("message"),
     website: data.get("website") || "",
+    lang: currentLanguage,
   };
 
   const response = await fetch("/api/public/contact", {
@@ -1661,6 +1663,20 @@ const submitContactRequest = async () => {
 
   return result;
 };
+
+// Preis-Editor (gemeinsam mit der App) nur bei Bedarf laden
+let publicPriceEditor = null;
+const loadScriptOnce = (src, ready) => new Promise((resolve, reject) => {
+  if (ready()) {
+    resolve();
+    return;
+  }
+  const script = document.createElement("script");
+  script.src = src;
+  script.onload = () => (ready() ? resolve() : reject(new Error(`${src} nicht geladen`)));
+  script.onerror = () => reject(new Error(`${src} nicht erreichbar`));
+  document.head.appendChild(script);
+});
 
 const publicApi = async (url, options = {}) => {
   let response;
@@ -2312,12 +2328,11 @@ const editorHtml = `
   <div class="site-editor-modal" id="site-price-modal" data-editor-ui hidden>
     <div class="site-editor-modal-backdrop" data-price-close></div>
     <div class="site-editor-modal-dialog site-editor-modal-dialog-wide">
-      <h3>Preise bearbeiten</h3>
-      <p>Preise und Preisregeln (pro Nacht, pro Person, Saison, Zuschl&auml;ge, Altersgrenzen) werden jetzt in der Camping-App unter <strong>Einstellungen &rarr; Preise &amp; Regeln</strong> bearbeitet. Die Website &uuml;bernimmt sie automatisch.</p>
-      <div class="site-editor-modal-actions">
+      <div class="site-editor-modal-header">
+        <h3>Preise &amp; Regeln</h3>
         <button type="button" id="site-price-cancel" data-price-close>Schlie&szlig;en</button>
-        <a class="button-primary" href="https://camping-app-bl6rxddhbq-ew.a.run.app/" target="_blank" rel="noopener">Camping-App &ouml;ffnen</a>
       </div>
+      <div id="site-price-editor"><p>Lade Preise …</p></div>
     </div>
   </div>
   <div class="site-editor-modal" id="site-settings-modal" data-editor-ui hidden>
@@ -3577,6 +3592,7 @@ const initPublicEditor = async () => {
 
   document.querySelectorAll("[data-price-close]").forEach((button) =>
     button.addEventListener("click", () => {
+      if (publicPriceEditor?.isDirty() && !confirm("Änderungen verwerfen?")) return;
       priceModal.hidden = true;
     }),
   );
@@ -3691,8 +3707,40 @@ const initPublicEditor = async () => {
   saveButton.addEventListener("click", saveContentChanges);
   updateSaveButtonState();
 
-  priceButton.addEventListener("click", () => {
+  priceButton.addEventListener("click", async () => {
     priceModal.hidden = false;
+    const container = document.querySelector("#site-price-editor");
+    try {
+      await loadScriptOnce("/pricing.js", () => window.Pricing);
+      await loadScriptOnce("/price-editor.js", () => window.PriceEditor);
+      const data = await publicApi("/api/admin/prices");
+      if (publicPriceEditor) {
+        publicPriceEditor.reset(data.prices, data.version);
+        return;
+      }
+      container.innerHTML = "";
+      const zones = [...new Map((bootstrapData.pitches || []).map((p) => [p.zone, p.zoneLabel || p.zone]))];
+      publicPriceEditor = window.PriceEditor.mount(container, {
+        prices: data.prices,
+        version: data.version,
+        zones,
+        save: (prices, version) => publicApi("/api/admin/prices", { method: "PUT", body: JSON.stringify({ prices, version }) }),
+        reload: () => publicApi("/api/admin/prices"),
+        onSaved: (res) => {
+          bootstrapData.prices = res.prices;
+          renderPricingTable();
+          renderBookingPitchOptions();
+          updateBookingEstimate();
+          priceModal.hidden = true;
+          setEditorStatusMessage("Preise gespeichert – gilt auch in der App.");
+        },
+        onClose: () => {
+          priceModal.hidden = true;
+        },
+      });
+    } catch (error) {
+      container.innerHTML = `<p>Preise konnten nicht geladen werden: ${escapeHtml(error.message)}</p>`;
+    }
   });
 
   contactRequestsButton.addEventListener("click", async () => {
