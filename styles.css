@@ -1792,6 +1792,121 @@ html:active-view-transition .site-nav a.is-active {
   transform: translate(-10%, -10%);
 }
 
+/* Edit-Modus: Stellplätze anlegen, ändern, löschen */
+.pitch-add-button {
+  background: var(--forest);
+  color: #fff;
+}
+
+.pitch-add-button:hover,
+.pitch-add-button:focus-visible {
+  background: var(--forest);
+  filter: brightness(1.1);
+}
+
+.pitch-button.is-inactive {
+  opacity: 0.5;
+  border-style: dashed;
+  filter: grayscale(0.7);
+}
+
+.is-editor-active .pitch-detail-overlay .pitch-button {
+  cursor: grab;
+  touch-action: none;
+}
+
+.pitch-editor-panel {
+  position: fixed;
+  left: 50%;
+  bottom: 1.5rem;
+  z-index: 60;
+  width: min(24rem, calc(100vw - 2rem));
+  transform: translateX(-50%);
+  display: grid;
+  gap: 0.6rem;
+  padding: 1rem 1.1rem;
+  border-radius: 1rem;
+  background: #fff;
+  color: var(--text);
+  box-shadow: 0 24px 48px rgba(22, 48, 57, 0.28);
+}
+
+.pitch-editor-panel h4 {
+  margin: 0;
+  font-size: 1.05rem;
+}
+
+.pitch-editor-field {
+  display: grid;
+  gap: 0.25rem;
+  font-weight: 700;
+  font-size: 0.9rem;
+}
+
+.pitch-editor-field input {
+  padding: 0.55rem 0.7rem;
+  border: 1px solid rgba(22, 48, 57, 0.2);
+  border-radius: 0.6rem;
+  font: inherit;
+}
+
+.pitch-editor-check {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.92rem;
+}
+
+.pitch-editor-hint,
+.pitch-editor-status {
+  margin: 0;
+  font-size: 0.85rem;
+  color: var(--text-soft);
+}
+
+.pitch-editor-status:empty {
+  display: none;
+}
+
+.pitch-editor-status {
+  color: #9b2c2c;
+  font-weight: 600;
+}
+
+.pitch-editor-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  justify-content: flex-end;
+}
+
+.pitch-editor-actions button {
+  padding: 0.5rem 0.9rem;
+  border: 1px solid rgba(22, 48, 57, 0.18);
+  border-radius: 999px;
+  background: #fff;
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.pitch-editor-actions .pitch-editor-save {
+  border-color: var(--forest);
+  background: var(--forest);
+  color: #fff;
+}
+
+.pitch-editor-actions .pitch-editor-delete {
+  margin-right: auto;
+  border-color: #c53030;
+  color: #c53030;
+}
+
+.pitch-editor-actions button:disabled {
+  opacity: 0.6;
+  cursor: wait;
+}
+
 .site-editor {
   position: fixed;
   right: 1rem;
@@ -4204,4 +4319,30 @@ body.is-editor-active [data-c-img] {
 body.is-editor-active .site-editor-toggle,
 body.is-editor-active .site-editor-panel {
   display: none;
+}
+
+/* Platzwahl mit Mengen (Fahrzeuge, Zelte, Hunde) + Strom */
+#booking-pitch-options .booking-qty-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem;
+  margin: 0;
+}
+
+#booking-pitch-options .booking-qty-row input {
+  width: 4.5rem;
+  padding: 0.45rem 0.5rem;
+  text-align: center;
+}
+
+#booking-pitch-options .booking-strom-row {
+  grid-column: 1 / -1;
+  margin: 0.2rem 0 0;
+}
+
+@media (max-width: 560px) {
+  #booking-pitch-options {
+    grid-template-columns: 1fr;
+  }
 }

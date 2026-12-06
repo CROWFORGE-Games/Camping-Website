@@ -5,18 +5,16 @@ const loginStatus = document.querySelector("#login-status");
 const currentUser = document.querySelector("#current-user");
 const logoutButton = document.querySelector("#logout-button");
 const enablePushButton = document.querySelector("#enable-push");
-const menuButtons = document.querySelectorAll(".menu-button");
+const menuButtons = document.querySelectorAll("button.menu-button");
 const sections = document.querySelectorAll(".section-view");
 const statsGrid = document.querySelector("#stats-grid");
 const bookingsBody = document.querySelector("#bookings-body");
-const pricesBody = document.querySelector("#prices-body");
 const pitchesBody = document.querySelector("#pitches-body");
 const usersBody = document.querySelector("#users-body");
 const pageSelector = document.querySelector("#page-selector");
 const pageStatus = document.querySelector("#page-status");
 const contentFields = document.querySelector("#content-fields");
 const contentImages = document.querySelector("#content-images");
-const pricesStatus = document.querySelector("#prices-status");
 const settingsForm = document.querySelector("#settings-form");
 const settingsStatus = document.querySelector("#settings-status");
 const userForm = document.querySelector("#user-form");
@@ -297,39 +295,6 @@ const renderBookings = () => {
   });
 };
 
-const REQUIRED_PRICE_KEYS = ["adult", "touristTaxAdult", "child", "seeNight", "seeWeek", "oneNightHighSeason"];
-const PRICE_CATEGORY_LABELS = { person: "Person", pitch: "Stellplatz / Fahrzeug", surcharge: "Zuschlag", misc: "Sonstiges" };
-
-const priceRowTemplate = (price) => {
-  const required = REQUIRED_PRICE_KEYS.includes(price.key);
-  const category = price.category || "misc";
-  const key = price.key || `custom_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
-  return `
-  <tr data-key="${escHtml(key)}">
-    <td><input data-field="label" value="${escHtml(price.label)}" required /></td>
-    <td><input data-field="labelEn" value="${escHtml(price.labelEn)}" placeholder="optional" /></td>
-    <td><input data-field="amount" type="number" step="0.01" min="0" value="${Number(price.amount || 0)}" /></td>
-    <td><select data-field="category">${Object.entries(PRICE_CATEGORY_LABELS).map(([value, label]) =>
-      `<option value="${value}"${value === category ? " selected" : ""}>${label}</option>`).join("")}</select></td>
-    <td><select data-field="unit">
-      <option value="night"${price.unit !== "flat" ? " selected" : ""}>pro Nacht</option>
-      <option value="flat"${price.unit === "flat" ? " selected" : ""}>pauschal</option>
-    </select></td>
-    <td><input data-field="bookingOption" type="checkbox" ${price.bookingOption ? "checked" : ""} title="Im Buchungsformular als Auswahl anzeigen" /></td>
-    <td class="row-actions">${required
-      ? '<span class="muted" title="Wird vom Preisrechner verwendet">Pflicht</span>'
-      : '<button class="remove-row" type="button">Entfernen</button>'}</td>
-  </tr>
-`;
-};
-
-const renderPrices = () => {
-  pricesBody.innerHTML = state.bootstrap.prices.map(priceRowTemplate).join("");
-  pricesBody.querySelectorAll(".remove-row").forEach((button) => {
-    button.addEventListener("click", () => button.closest("tr").remove());
-  });
-};
-
 const pitchRowTemplate = (pitch) => `
   <tr>
     <td><input data-field="id" value="${pitch.id || ""}" /></td>
@@ -518,7 +483,6 @@ const refreshBootstrap = async () => {
   currentUser.textContent = `${state.bootstrap.user.email} · ${state.bootstrap.user.role}`;
   renderStats();
   renderBookings();
-  renderPrices();
   renderPitches();
   renderUsers();
   renderSettings();
@@ -570,39 +534,6 @@ logoutButton.addEventListener("click", async () => {
 menuButtons.forEach((button) => {
   button.addEventListener("click", () => setSection(button.dataset.section));
 });
-
-document.querySelector("#add-price").addEventListener("click", () => {
-  pricesBody.insertAdjacentHTML(
-    "beforeend",
-    priceRowTemplate({ key: "", label: "", amount: 0, category: "misc", unit: "night", bookingOption: false }),
-  );
-  pricesBody.querySelector("tr:last-child .remove-row").addEventListener("click", (event) => {
-    event.currentTarget.closest("tr").remove();
-  });
-});
-
-document.querySelector("#save-prices").addEventListener("click", async () => {
-  const prices = collectRows(pricesBody).map((values, index) => ({
-    key: pricesBody.querySelectorAll("tr")[index].dataset.key,
-    ...values,
-  }));
-  if (prices.some((price) => !String(price.label || "").trim())) {
-    pricesStatus.textContent = "Jeder Preis braucht eine Bezeichnung.";
-    return;
-  }
-  pricesStatus.textContent = "Speichere …";
-  try {
-    await api("/api/admin/prices", {
-      method: "PUT",
-      body: JSON.stringify({ prices }),
-    });
-    await refreshBootstrap();
-    pricesStatus.textContent = "Preise gespeichert – Website und Preisrechner sind aktualisiert.";
-  } catch (error) {
-    pricesStatus.textContent = `Nicht gespeichert: ${error.message}`;
-  }
-});
-
 
 document.querySelector("#add-pitch").addEventListener("click", () => {
   pitchesBody.insertAdjacentHTML(
