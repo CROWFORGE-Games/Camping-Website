@@ -453,95 +453,95 @@ const normalizedZoneMeta = {
     subtitle: "Plätze 1 bis 12",
     note: "Zone Wiese 1",
     theme: "is-wiese",
-    image: "./assets/ZoneWiese1.png",
+    image: "./assets/zone-wiese1.jpg",
   },
   wiese2: {
     title: "Wiese 2",
     subtitle: "Plätze 1 bis 11",
     note: "Zone Wiese 2",
     theme: "is-wiese",
-    image: "./assets/ZoneWiese2.png",
+    image: "./assets/zone-wiese2.jpg",
   },
   wiese3: {
     title: "Wiese 3",
     subtitle: "Plätze 12 bis 18",
     note: "Zone Wiese 3",
     theme: "is-wiese",
-    image: "./assets/ZoneWiese3.png",
+    image: "./assets/zone-wiese3.jpg",
   },
   see: {
     title: "Seeplätze",
     subtitle: "Plätze 1 bis 26",
     note: "Zone Seeplätze",
     theme: "is-see",
-    image: "./assets/ZoneSee.png",
+    image: "./assets/zone-see.jpg",
   },
 };
 
 const fallbackPitchLayouts = {
   wiese1: [
-    { number: 1, left: "12%", top: "18%" },
-    { number: 2, left: "31%", top: "18%" },
-    { number: 3, left: "50%", top: "18%" },
-    { number: 4, left: "69%", top: "18%" },
-    { number: 5, left: "12%", top: "43%" },
-    { number: 6, left: "31%", top: "43%" },
-    { number: 7, left: "50%", top: "43%" },
-    { number: 8, left: "69%", top: "43%" },
-    { number: 9, left: "12%", top: "68%" },
-    { number: 10, left: "31%", top: "68%" },
-    { number: 11, left: "50%", top: "68%" },
-    { number: 12, left: "69%", top: "68%" },
+    { number: 1, left: "33.1%", top: "32.92%" },
+    { number: 2, left: "41.69%", top: "32.92%" },
+    { number: 3, left: "50.28%", top: "32.92%" },
+    { number: 4, left: "58.88%", top: "32.92%" },
+    { number: 5, left: "33.1%", top: "53.97%" },
+    { number: 6, left: "41.69%", top: "53.97%" },
+    { number: 7, left: "50.28%", top: "53.97%" },
+    { number: 8, left: "58.88%", top: "53.97%" },
+    { number: 9, left: "33.1%", top: "75.03%" },
+    { number: 10, left: "41.69%", top: "75.03%" },
+    { number: 11, left: "50.28%", top: "75.03%" },
+    { number: 12, left: "58.88%", top: "75.03%" },
   ],
   wiese2: [
-    { number: 6, left: "12%", top: "18%" },
-    { number: 7, left: "28%", top: "18%" },
-    { number: 8, left: "44%", top: "18%" },
-    { number: 9, left: "60%", top: "18%" },
-    { number: 10, left: "76%", top: "18%" },
-    { number: 5, left: "12%", top: "42%" },
-    { number: 11, left: "76%", top: "42%" },
-    { number: 4, left: "18%", top: "69%" },
-    { number: 3, left: "36%", top: "69%" },
-    { number: 2, left: "54%", top: "69%" },
-    { number: 1, left: "72%", top: "69%" },
+    { number: 6, left: "40.2%", top: "20.55%" },
+    { number: 7, left: "44.42%", top: "20.55%" },
+    { number: 8, left: "48.64%", top: "20.55%" },
+    { number: 9, left: "52.86%", top: "20.55%" },
+    { number: 10, left: "57.07%", top: "20.55%" },
+    { number: 5, left: "40.2%", top: "44.23%" },
+    { number: 11, left: "57.07%", top: "44.23%" },
+    { number: 4, left: "41.78%", top: "70.86%" },
+    { number: 3, left: "46.53%", top: "70.86%" },
+    { number: 2, left: "51.27%", top: "70.86%" },
+    { number: 1, left: "56.02%", top: "70.86%" },
   ],
   wiese3: [
-    { number: 15, left: "14%", top: "22%" },
-    { number: 16, left: "34%", top: "22%" },
-    { number: 17, left: "54%", top: "22%" },
-    { number: 14, left: "18%", top: "58%" },
-    { number: 12, left: "38%", top: "58%" },
-    { number: 13, left: "58%", top: "58%" },
-    { number: 18, left: "78%", top: "58%" },
+    { number: 15, left: "41.4%", top: "27.25%" },
+    { number: 16, left: "45.95%", top: "27.25%" },
+    { number: 17, left: "50.49%", top: "27.25%" },
+    { number: 14, left: "42.31%", top: "57.73%" },
+    { number: 12, left: "46.86%", top: "57.73%" },
+    { number: 13, left: "51.4%", top: "57.73%" },
+    { number: 18, left: "55.95%", top: "57.73%" },
   ],
   see: [
-    { number: 1, left: "10%", top: "12%" },
-    { number: 2, left: "20.53%", top: "14.08%" },
-    { number: 3, left: "31.94%", top: "18.07%" },
-    { number: 4, left: "42.17%", top: "21.25%" },
-    { number: 5, left: "52.26%", top: "21.52%" },
-    { number: 6, left: "61.95%", top: "20.99%" },
-    { number: 7, left: "69.78%", top: "23.91%" },
-    { number: 8, left: "78.41%", top: "26.03%" },
-    { number: 9, left: "86.24%", top: "36.92%" },
-    { number: 10, left: "74.03%", top: "55.77%" },
-    { number: 11, left: "65.8%", top: "53.38%" },
-    { number: 12, left: "55.97%", top: "52.32%" },
-    { number: 13, left: "47.61%", top: "50.99%" },
-    { number: 14, left: "37.12%", top: "50.99%" },
-    { number: 15, left: "25.84%", top: "47.54%" },
-    { number: 16, left: "17.21%", top: "43.29%" },
-    { number: 17, left: "15.08%", top: "58.16%" },
-    { number: 18, left: "24.51%", top: "62.14%" },
-    { number: 19, left: "36.19%", top: "65.59%" },
-    { number: 20, left: "44.42%", top: "67.72%" },
-    { number: 21, left: "53.72%", top: "68.25%" },
-    { number: 22, left: "61.82%", top: "69.31%" },
-    { number: 23, left: "72.57%", top: "71.7%" },
-    { number: 24, left: "82%", top: "84%" },
-    { number: 25, left: "83.06%", top: "67.19%" },
-    { number: 26, left: "7.65%", top: "40.11%" },
+    { number: 1, left: "17.61%", top: "30.15%" },
+    { number: 2, left: "25.82%", top: "31.66%" },
+    { number: 3, left: "34.71%", top: "34.55%" },
+    { number: 4, left: "42.68%", top: "36.86%" },
+    { number: 5, left: "50.55%", top: "37.05%" },
+    { number: 6, left: "58.1%", top: "36.67%" },
+    { number: 7, left: "64.2%", top: "38.79%" },
+    { number: 8, left: "70.93%", top: "40.33%" },
+    { number: 9, left: "77.03%", top: "48.23%" },
+    { number: 10, left: "67.51%", top: "61.91%" },
+    { number: 11, left: "61.1%", top: "60.17%" },
+    { number: 12, left: "53.44%", top: "59.4%" },
+    { number: 13, left: "46.92%", top: "58.44%" },
+    { number: 14, left: "38.75%", top: "58.44%" },
+    { number: 15, left: "29.95%", top: "55.93%" },
+    { number: 16, left: "23.23%", top: "52.85%" },
+    { number: 17, left: "21.57%", top: "63.64%" },
+    { number: 18, left: "28.92%", top: "66.53%" },
+    { number: 19, left: "38.02%", top: "69.03%" },
+    { number: 20, left: "44.44%", top: "70.58%" },
+    { number: 21, left: "51.68%", top: "70.96%" },
+    { number: 22, left: "58.0%", top: "71.73%" },
+    { number: 23, left: "66.37%", top: "73.46%" },
+    { number: 24, left: "73.72%", top: "82.39%" },
+    { number: 25, left: "74.55%", top: "70.19%" },
+    { number: 26, left: "15.78%", top: "50.54%" },
   ],
 };
 
@@ -1139,14 +1139,21 @@ const selectAnyPitchInZone = (zone) => {
 };
 
 // ─── Zoom-Lageplan ──────────────────────────────────────────────────────────
-// Lage der Detailbilder auf dem Luftbild (assets/image.png, 1028 x 552 px),
-// per Bildabgleich der Zone*.png ermittelt.
+// Luftbild: basemap.at Orthofoto (CC BY 4.0), Koordinatenrahmen 1028 x 552.
+// Alle Zonen-Ausschnitte haben dasselbe Seitenverhältnis wie die Übersicht,
+// damit die Karte beim Zoomen ihre Höhe behält.
 const ZONE_MAP_SIZE = { width: 1028, height: 552 };
 const ZONE_MAP_BOXES = {
-  wiese1: { x: 481, y: 69, w: 128, h: 128 },
-  wiese2: { x: 190, y: 235, w: 102, h: 205 },
-  wiese3: { x: 167, y: 68, w: 82, h: 164 },
-  see: { x: 666, y: 350, w: 266, h: 133 },
+  wiese1: { x: 402.7, y: 42.0, w: 283.0, h: 152.0 },
+  wiese2: { x: 46.7, y: 229.2, w: 386.9, h: 207.8 },
+  wiese3: { x: 29.1, y: 51.3, w: 360.8, h: 193.7 },
+  see: { x: 632.5, y: 310.7, w: 341.3, h: 183.3 },
+};
+const ZONE_MAP_POLYGONS = {
+  wiese1: "513,79 581,77 592,120 560,136 556,178 518,180 511,130",
+  wiese2: "230,281 276,281 278,295 270,359 256,405 258,423 226,423 214,375 220,325",
+  wiese3: "183,95 223,92 242,121 249,158 242,228 202,231 188,199 170,158 173,121",
+  see: "698,350 905,352 916,400 920,475 870,480 840,458 700,458 688,400",
 };
 
 const getPitchLayout = (zone, pitches) => {
@@ -1164,6 +1171,7 @@ const getPitchLayout = (zone, pitches) => {
 };
 
 const getZoneMap = () => document.querySelector("[data-zone-map]");
+const getZoneToolbar = (map) => (map.closest(".zone-map-column") || map).querySelector(".zone-map-toolbar");
 
 const createZoomPitchButton = (pitch, isReadonly) => {
   const button = createPitchButton(pitch, isReadonly);
@@ -1210,6 +1218,20 @@ const renderZoneLayer = (map, zone, { animate = true } = {}) => {
     image.src = normalizedZoneMeta[zone]?.image || "";
     image.alt = "";
     layer.appendChild(image);
+    const outline = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    outline.setAttribute("class", "zone-detail-outline");
+    outline.setAttribute("viewBox", `${box.x} ${box.y} ${box.w} ${box.h}`);
+    outline.setAttribute("preserveAspectRatio", "none");
+    outline.setAttribute("aria-hidden", "true");
+    const points = ZONE_MAP_POLYGONS[zone] || "";
+    const dim = document.createElementNS("http://www.w3.org/2000/svg", "path");
+    dim.setAttribute("class", "zone-detail-dim");
+    dim.setAttribute("fill-rule", "evenodd");
+    dim.setAttribute("d", `M${box.x} ${box.y}h${box.w}v${box.h}h${-box.w}Z M${points.trim().split(/\s+/).join(" L")}Z`);
+    const shape = document.createElementNS("http://www.w3.org/2000/svg", "polygon");
+    shape.setAttribute("points", points);
+    outline.append(dim, shape);
+    layer.appendChild(outline);
     const overlay = document.createElement("div");
     overlay.className = "zone-detail-points";
     layer.appendChild(overlay);
@@ -1237,7 +1259,7 @@ const renderZoneLayer = (map, zone, { animate = true } = {}) => {
 };
 
 const updateZoneToolbar = (map, zone) => {
-  const toolbar = map.querySelector(".zone-map-toolbar");
+  const toolbar = getZoneToolbar(map);
   if (!toolbar) {
     return;
   }
@@ -1259,27 +1281,49 @@ const updateZoneToolbar = (map, zone) => {
   }
 };
 
+// Übersicht: Auf schmalen Bildschirmen ist die Karte höher als das Luftbild
+// (siehe CSS). Dann wird das Bild auf die Kartenhöhe vergrößert und auf den
+// Campingplatz zentriert.
+const ZONE_MAP_FOCUS_X = 545;
+const getOverviewTransform = (map) => {
+  const width = map.clientWidth;
+  const height = map.clientHeight;
+  const ratio = width / ZONE_MAP_SIZE.width;
+  const worldHeight = ZONE_MAP_SIZE.height * ratio;
+  if (!width || height <= worldHeight + 1) {
+    return { scale: 1, x: 0, y: 0 };
+  }
+  const scale = height / worldHeight;
+  const x = Math.min(0, Math.max(width - width * scale, width / 2 - ZONE_MAP_FOCUS_X * ratio * scale));
+  return { scale, x, y: 0 };
+};
+
+const applyZoneOverview = (map, { instant = false } = {}) => {
+  const world = map.querySelector(".zone-map-world");
+  if (!world) {
+    return;
+  }
+  const { scale, x, y } = getOverviewTransform(map);
+  map.classList.toggle("is-instant", instant);
+  world.style.setProperty("--zoom", String(scale));
+  world.style.transform = scale === 1 ? "" : `translate(${x}px, ${y}px) scale(${scale})`;
+};
+
 const applyZoneZoom = (map, zone, { instant = false } = {}) => {
   const world = map.querySelector(".zone-map-world");
   const box = ZONE_MAP_BOXES[zone];
   if (!world || !box) {
     return;
   }
+  // Ausschnitt füllt die Karte, die Kartenhöhe bleibt dabei unverändert.
   const width = map.clientWidth;
+  const height = map.clientHeight;
   const ratio = width / ZONE_MAP_SIZE.width;
-  const baseHeight = ZONE_MAP_SIZE.height * ratio;
-  const boxW = box.w * ratio;
-  const boxH = box.h * ratio;
-  const toolbar = map.querySelector(".zone-map-toolbar");
-  const toolbarSpace = (toolbar && !toolbar.hidden ? toolbar.offsetHeight : 48) + 16;
-  const maxHeight = Math.max(baseHeight, window.innerHeight * 0.78);
-  const targetHeight = Math.max(baseHeight, Math.min(width * (box.h / box.w) * 0.96 + toolbarSpace + 8, maxHeight));
-  const scale = Math.min((width * 0.96) / boxW, (targetHeight - toolbarSpace - 12) / boxH);
-  const translateX = width / 2 - (box.x * ratio + boxW / 2) * scale;
-  const translateY = toolbarSpace / 2 + targetHeight / 2 - (box.y * ratio + boxH / 2) * scale;
+  const scale = Math.min(width / (box.w * ratio), height / (box.h * ratio));
+  const translateX = width / 2 - (box.x + box.w / 2) * ratio * scale;
+  const translateY = height / 2 - (box.y + box.h / 2) * ratio * scale;
 
   map.classList.toggle("is-instant", instant);
-  map.style.height = `${targetHeight}px`;
   world.style.setProperty("--zoom", String(scale));
   world.style.transform = `translate(${translateX}px, ${translateY}px) scale(${scale})`;
 };
@@ -1288,15 +1332,10 @@ const zoomIntoZone = (map, zone) => {
   if (!ZONE_MAP_BOXES[zone]) {
     return;
   }
-  const previous = map.dataset.activeZone;
   map.dataset.activeZone = zone;
   renderZoneLayer(map, zone);
   updateZoneToolbar(map, zone);
 
-  if (!previous) {
-    map.style.height = `${map.clientHeight}px`;
-    void map.offsetHeight;
-  }
   map.classList.remove("is-closing");
   map.classList.add("is-zoomed");
   map.querySelectorAll(".zone-detail-layer").forEach((layer) => {
@@ -1305,17 +1344,15 @@ const zoomIntoZone = (map, zone) => {
   map.querySelectorAll(".zone-shape").forEach((shape) => {
     shape.classList.toggle("is-current", shape.dataset.zone === zone);
   });
-  const toolbar = map.querySelector(".zone-map-toolbar");
-  if (toolbar) {
-    toolbar.hidden = false;
-  }
+  map.closest(".zone-map-column")?.classList.add("is-zoomed");
   applyZoneZoom(map, zone);
 
   const header = document.querySelector(".site-header");
   const headerBottom = header ? Math.max(0, header.getBoundingClientRect().bottom) : 0;
-  const rect = map.getBoundingClientRect();
+  const column = map.closest(".zone-map-column") || map;
+  const rect = column.getBoundingClientRect();
   if (rect.top < headerBottom || rect.top > window.innerHeight * 0.35) {
-    scrollBelowHeader(map);
+    scrollBelowHeader(column);
   }
 };
 
@@ -1329,19 +1366,11 @@ const zoomOutZoneMap = (map) => {
   map.classList.add("is-closing");
   map.classList.remove("is-zoomed", "is-instant");
   map.querySelectorAll(".zone-detail-layer, .zone-shape").forEach((node) => node.classList.remove("is-open", "is-current"));
-  map.style.height = `${(map.clientWidth * ZONE_MAP_SIZE.height) / ZONE_MAP_SIZE.width}px`;
-  if (world) {
-    world.style.transform = "";
-  }
-  const toolbar = map.querySelector(".zone-map-toolbar");
-  if (toolbar) {
-    toolbar.hidden = true;
-  }
+  applyZoneOverview(map);
+  map.closest(".zone-map-column")?.classList.remove("is-zoomed");
   window.setTimeout(() => {
     if (!map.dataset.activeZone) {
-      map.style.height = "";
       map.classList.remove("is-closing");
-      world?.style.setProperty("--zoom", "1");
     }
   }, 900);
 };
@@ -1361,8 +1390,9 @@ const bindZoneMap = () => {
   if (!map) {
     return;
   }
-  map.querySelector("[data-zone-back]")?.addEventListener("click", () => zoomOutZoneMap(map));
-  map.querySelector("[data-zone-any]")?.addEventListener("click", () => {
+  const toolbar = getZoneToolbar(map);
+  toolbar?.querySelector("[data-zone-back]")?.addEventListener("click", () => zoomOutZoneMap(map));
+  toolbar?.querySelector("[data-zone-any]")?.addEventListener("click", () => {
     if (map.dataset.activeZone) {
       selectAnyPitchInZone(map.dataset.activeZone);
     }
@@ -1378,9 +1408,12 @@ const bindZoneMap = () => {
     resizeFrame = window.requestAnimationFrame(() => {
       if (map.dataset.activeZone) {
         applyZoneZoom(map, map.dataset.activeZone, { instant: true });
+      } else {
+        applyZoneOverview(map, { instant: true });
       }
     });
   });
+  applyZoneOverview(map, { instant: true });
 };
 
 const applyPitchFromQuery = () => {
@@ -3203,7 +3236,8 @@ document.addEventListener("pointerup", () => {
   }
   syncActiveDetailPositionsToTemplate(activeDetailZone);
   if (editorState.drag.moved) {
-    const zone = activeDetailZone;
+    // "v2": Positionen im Ausschnitt des basemap.at-Luftbilds (siehe lib/content.js).
+    const zone = `${activeDetailZone}v2`;
     editorState.pending.pitchPositions[zone] = editorState.pending.pitchPositions[zone] || {};
     editorState.pending.pitchPositions[zone][button.textContent.trim()] = { left: button.style.left, top: button.style.top };
     updateSaveButtonState();
