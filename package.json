@@ -7,6 +7,7 @@
   "scripts": {
     "start": "node server.js",
     "dev": "node server.js",
+    "test": "node --test test/pricing.test.js",
     "open": "powershell -NoProfile -Command Start-Process 'http://localhost:3001/index.html'",
     "local": "powershell -NoProfile -ExecutionPolicy Bypass -Command \"$p = Start-Process node -ArgumentList 'server.js' -PassThru; Start-Sleep -Seconds 2; Start-Process 'http://localhost:3001/index.html'; Wait-Process -Id $p.Id\""
   },

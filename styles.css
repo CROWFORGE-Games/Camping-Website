@@ -3962,3 +3962,29 @@ body.is-editor-active .pitch-detail-overlay .pitch-point {
   pointer-events: auto;
   cursor: grab;
 }
+
+/* Platzwahl mit Mengen (Fahrzeuge, Zelte, Hunde) + Strom */
+#booking-pitch-options .booking-qty-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem;
+  margin: 0;
+}
+
+#booking-pitch-options .booking-qty-row input {
+  width: 4.5rem;
+  padding: 0.45rem 0.5rem;
+  text-align: center;
+}
+
+#booking-pitch-options .booking-strom-row {
+  grid-column: 1 / -1;
+  margin: 0.2rem 0 0;
+}
+
+@media (max-width: 560px) {
+  #booking-pitch-options {
+    grid-template-columns: 1fr;
+  }
+}

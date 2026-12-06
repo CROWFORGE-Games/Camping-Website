@@ -20,6 +20,18 @@ const mailer = require("./lib/mailer");
 const authService = require("./lib/auth");
 const content = require("./lib/content");
 const Pricing = require("./lib/pricing");
+
+// Extras aus dem Formular: { key: Anzahl }, nur bekannte Schlüsselzeichen, 0–20.
+function normalizeExtras(value) {
+  const out = {};
+  if (!value || typeof value !== "object" || Array.isArray(value)) return out;
+  for (const [key, raw] of Object.entries(value).slice(0, 30)) {
+    const cleanKey = String(key).trim().slice(0, 60);
+    const qty = Math.max(0, Math.min(20, Math.floor(Number(raw) || 0)));
+    if (cleanKey && /^[\w\-äöüÄÖÜß ]+$/.test(cleanKey) && qty > 0) out[cleanKey] = qty;
+  }
+  return out;
+}
 const { bucket, projectId, databaseId } = require("./lib/firebase");
 
 const ROOT_DIR = __dirname;
@@ -638,6 +650,7 @@ const bookingDetailLines = (booking) => {
     `Abreise: ${formatDateOnlyForDisplay(booking.departure)}`,
     `Wunschstellplatz: ${booking.preferredPitch || "-"}`,
     `Platzwahl: ${pitchList}`,
+    `Strom: ${booking.electricity ? "ja" : "nein"}`,
     `Erwachsene: ${booking.adults}`,
     `Kinder: ${booking.children}`,
     `Alter der Kinder: ${booking.childrenAge || "-"}`,
@@ -1007,6 +1020,8 @@ app.post("/api/public/bookings", rateLimit(10), asyncRoute(async (req, res) => {
     preferredPitchZone: parsedPitch.number ? parsedPitch.label : "",
     preferredPitchNumber: Number(parsedPitch.number || 0),
     pitchTypes: Array.isArray(body.pitchTypes) ? body.pitchTypes.map((entry) => String(entry).trim()).filter(Boolean).slice(0, 20) : [],
+    extras: normalizeExtras(body.extras),
+    electricity: body.electricity === true || body.electricity === "true" || body.electricity === "on",
     adults: Number(body.adults || 0),
     children: Number(body.children || 0),
     childrenAge: String(body.childrenAge || "").trim(),
@@ -1050,6 +1065,7 @@ app.post("/api/public/bookings", rateLimit(10), asyncRoute(async (req, res) => {
 
   // Preis serverseitig berechnen – der Wert aus dem Browser ist nicht vertrauenswürdig
   try {
+    const prices = await loadPrices();
     const calc = Pricing.calculate({
       arrival: booking.arrival,
       departure: booking.departure,
@@ -1057,10 +1073,16 @@ app.post("/api/public/bookings", rateLimit(10), asyncRoute(async (req, res) => {
       children: booking.children,
       childrenAge: booking.childrenAge,
       pitchTypes: booking.pitchTypes,
+      extras: booking.extras,
+      electricity: booking.electricity,
       zone: booking.preferredPitchZone || booking.preferredPitch,
-      prices: await loadPrices(),
+      prices,
     });
     booking.estimatedTotal = calc.total > 0 ? Pricing.format(calc.total) : "";
+    if (Object.keys(booking.extras).length) {
+      booking.extras = Pricing.resolveExtras({ extras: booking.extras, prices });
+      booking.pitchTypes = Pricing.describeExtras(booking.extras, prices);
+    }
   } catch (error) {
     console.error("Preis konnte nicht berechnet werden.", error);
     booking.estimatedTotal = "";
@@ -1527,6 +1549,11 @@ PUBLIC_HTML_FILES.forEach((file) => {
 
 app.get("/styles.css", (_req, res) => {
   res.sendFile(path.join(ROOT_DIR, "styles.css"));
+});
+
+app.get("/pricing.js", (_req, res) => {
+  res.type("application/javascript");
+  res.sendFile(path.join(ROOT_DIR, "lib", "pricing.js"));
 });
 
 app.get("/script.js", (_req, res) => {

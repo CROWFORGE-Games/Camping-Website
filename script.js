@@ -668,47 +668,10 @@ const reconcilePitchTemplateWithPitches = (zone, pitches) => {
     });
 };
 
-const calculateNights = (arrivalValue, departureValue) => {
-  if (!arrivalValue || !departureValue) {
-    return 0;
-  }
-
-  const arrival = new Date(arrivalValue);
-  const departure = new Date(departureValue);
-  const difference = departure.getTime() - arrival.getTime();
-  const millisecondsPerDay = 1000 * 60 * 60 * 24;
-
-  if (!Number.isFinite(difference) || difference <= 0) {
-    return 0;
-  }
-
-  return Math.round(difference / millisecondsPerDay);
-};
-
-const stayTouchesHighSeason = (arrivalValue, nights) => {
-  if (!arrivalValue || nights <= 0) {
-    return false;
-  }
-
-  const arrival = new Date(arrivalValue);
-  return Array.from({ length: nights }, (_, index) => {
-    const date = new Date(arrival);
-    date.setDate(arrival.getDate() + index);
-    return date.getMonth();
-  }).some((month) => month === 6 || month === 7);
-};
-
-const appendBreakdownItem = (items, label, amount) => {
-  if (amount <= 0) {
-    return;
-  }
-
-  items.push({ label, amount });
-};
-
 const parseChildAges = (value) =>
   String(value || "")
     .split(/[^\d]+/)
+    .filter(Boolean)
     .map((entry) => Number(entry))
     .filter((entry) => Number.isFinite(entry) && entry >= 0);
 
@@ -730,7 +693,7 @@ const updateChildrenAgeWarning = (invalidAgeCount) => {
   }
 
   childrenAgeWarningElement.textContent =
-    invalidAgeCount > 0 ? t("Bitte Personen ab 15 Jahren als Erwachsene eintragen.", "Please enter guests aged 15 and above as adults.") : "";
+    invalidAgeCount > 0 ? t("Kinder ab 15 Jahren werden als Erwachsene berechnet.", "Children aged 15 and above are charged as adults.") : "";
 };
 
 const renderEstimate = ({ total, nights, breakdown, message }) => {
@@ -765,105 +728,78 @@ const renderEstimate = ({ total, nights, breakdown, message }) => {
   });
 };
 
+// Auswahl im Buchungsformular → { priceKey: Anzahl }
+const getSelectedExtras = (form = bookingForm) => {
+  const extras = {};
+  if (!form) {
+    return extras;
+  }
+  form.querySelectorAll("[data-extra-key]").forEach((input) => {
+    const count = Math.max(0, Math.min(20, Math.floor(Number(input.value) || 0)));
+    if (count > 0) {
+      extras[input.dataset.extraKey] = count;
+    }
+  });
+  return extras;
+};
+
+const estimateLineLabel = (line) => {
+  const nightsText = `${line.nights} ${line.nights === 1 ? t("Nacht", "night") : t("Nächte", "nights")}`;
+  if (line.key === "childFree") {
+    return `${line.qty} ${line.qty === 1 ? t("Kind", "child") : t("Kinder", "children")} ${t("unter 5 Jahren", "under 5 years")}`;
+  }
+  const personKeys = ["adult", "touristTaxAdult", "child"];
+  const flatKeys = ["seeWeek", "oneNightHighSeason"];
+  const prefix = personKeys.includes(line.key) || line.qty > 1 ? `${line.qty} x ` : "";
+  const suffix = flatKeys.includes(line.key) ? "" : ` x ${nightsText}`;
+  return `${prefix}${getPriceLabel(line.key, line.key)}${suffix}`;
+};
+
 const updateBookingEstimate = () => {
-  if (!bookingForm) {
+  if (!bookingForm || !window.Pricing) {
     return 0;
   }
 
   const data = new FormData(bookingForm);
   const arrival = data.get("arrival");
   const departure = data.get("departure");
-  const nights = calculateNights(arrival, departure);
-  const adults = Number(data.get("adults") || 0);
-  let children = Number(data.get("children") || 0);
+  const children = Number(data.get("children") || 0);
   const childAges = parseChildAges(data.get("childrenAge")).slice(0, Math.max(children, 0));
-  const freeChildren = childAges.filter((age) => age < 5).length;
-  const invalidAgeCount = childAges.filter((age) => age >= 15).length;
-  const pricedChildrenFromAges = childAges.filter((age) => age >= 5 && age < 15).length;
-  const unspecifiedChildren = Math.max(0, children - childAges.length);
-  const billableChildren = pricedChildrenFromAges + unspecifiedChildren;
-  children = billableChildren;
-  const selectedPitches = data.getAll("pitch");
   const preferredPitch = String(data.get("preferredPitch") || "");
-  const breakdown = [];
 
   updateEstimatePitch(preferredPitch);
-  updateChildrenAgeWarning(invalidAgeCount);
+  updateChildrenAgeWarning(childAges.filter((age) => age >= 15).length);
 
-  if (nights === 0) {
+  const calc = window.Pricing.calculate({
+    arrival,
+    departure,
+    adults: Number(data.get("adults") || 0),
+    children,
+    childrenAge: data.get("childrenAge"),
+    extras: getSelectedExtras(),
+    electricity: data.get("electricity") === "on",
+    zone: /^(see|lake)/i.test(preferredPitch) ? "see" : preferredPitch,
+    prices: bootstrapData.prices,
+  });
+
+  if (calc.nights === 0) {
     renderEstimate({
       total: 0,
-      nights,
-      breakdown,
+      nights: 0,
+      breakdown: [],
       message: t("Bitte An- und Abreise wählen, damit der Preis berechnet werden kann.", "Please select arrival and departure so the price can be calculated."),
     });
     return 0;
   }
 
-  appendBreakdownItem(
-    breakdown,
-    `${adults} x ${getPriceLabel("adult", t("Erwachsener ab 15 Jahre", "Adult from 15 years"))} + ${getPriceLabel("touristTaxAdult", t("Kurtaxe", "Tourist tax"))} x ${nights} ${t("Nächte", "nights")}`,
-    adults * nights * (findPrice("adult") + findPrice("touristTaxAdult")),
-  );
-
-  appendBreakdownItem(
-    breakdown,
-    `${children} x ${getPriceLabel("child", t("Kind 5 bis 14 Jahre", "Child 5 to 14 years"))} x ${nights} ${t("Nächte", "nights")}`,
-    children * nights * findPrice("child"),
-  );
-
-  if (freeChildren > 0) {
-    breakdown.push({
-      label: `${freeChildren} ${freeChildren === 1 ? t("Kind", "child") : t("Kinder", "children")} ${t("unter 5 Jahren", "under 5 years")}`,
-      amount: 0,
-    });
-  }
-
-  const uniqueSelections = new Set(selectedPitches);
-  const selectedPriceOptions = Array.from(uniqueSelections).map((selection) => getPriceByBookingSelection(selection)).filter(Boolean);
-  const includesWohnwagen = selectedPriceOptions.some((price) => price.key === "wohnwagen");
-
-  selectedPriceOptions.forEach((price) => {
-    if (price.key === "pkw" && includesWohnwagen) {
-      return;
-    }
-
-    appendBreakdownItem(
-      breakdown,
-      `${getPriceLabel(price.key, price.label)} x ${nights} ${t("Nächte", "nights")}`,
-      Number(price.amount || 0) * nights,
-    );
-  });
-
-  if (preferredPitch.startsWith("Seeplätze") || preferredPitch.startsWith("Seeplatz") || preferredPitch.startsWith("Lake")) {
-    const seeSurcharge = nights >= 7 ? findPrice("seeWeek") : nights * findPrice("seeNight");
-    appendBreakdownItem(
-      breakdown,
-      nights >= 7
-        ? getPriceLabel("seeWeek", t("Seeplatz-Aufschlag ab einer Woche", "Lake pitch surcharge from one week"))
-        : `${getPriceLabel("seeNight", t("Seeplatz-Aufschlag", "Lake pitch surcharge"))} x ${nights} ${t("Nächte", "nights")}`,
-      seeSurcharge,
-    );
-  }
-
-  if (nights === 1 && stayTouchesHighSeason(arrival, nights)) {
-    appendBreakdownItem(
-      breakdown,
-      getPriceLabel("oneNightHighSeason", t("Kurzaufenthalt Juli / August", "Short stay July / August")),
-      findPrice("oneNightHighSeason"),
-    );
-  }
-
-  const total = breakdown.reduce((sum, item) => sum + item.amount, 0);
-
   renderEstimate({
-    total,
-    nights,
-    breakdown,
-    message: `${nights} ${nights === 1 ? t("Nacht", "night") : t("Nächte", "nights")} ${t("berechnet.", "calculated.")}`,
+    total: calc.total,
+    nights: calc.nights,
+    breakdown: calc.lines.map((line) => ({ label: estimateLineLabel(line), amount: line.amount })),
+    message: `${calc.nights} ${calc.nights === 1 ? t("Nacht", "night") : t("Nächte", "nights")} ${t("berechnet.", "calculated.")}`,
   });
 
-  return total;
+  return calc.total;
 };
 
 const renderPricingTable = () => {
@@ -889,16 +825,18 @@ const renderBookingPitchOptions = () => {
     return;
   }
 
-  const selectedValues = bookingForm ? new Set(new FormData(bookingForm).getAll("pitch").map(String)) : new Set();
+  const current = getSelectedExtras();
+  const electricity = Boolean(bookingForm?.querySelector('input[name="electricity"]')?.checked);
   const options = getBookingPitchOptions();
+  const label = (price) => escapeAttrValue(currentLanguage === "en" ? price.labelEn || translatePriceLabel(price.label) : price.label);
 
-  bookingOptionsContainer.innerHTML = options
-    .map((price) => {
-      const value = getPitchOptionValue(price);
-      const checked = selectedValues.has(value) ? ' checked=""' : "";
-      return `<label><input type="checkbox" name="pitch" value="${value}"${checked}> ${escapeAttrValue(currentLanguage === "en" ? price.labelEn || translatePriceLabel(price.label) : price.label)}</label>`;
-    })
-    .join("");
+  bookingOptionsContainer.innerHTML =
+    options
+      .map(
+        (price) => `<label class="booking-qty-row"><span>${label(price)}</span><input type="number" min="0" max="20" inputmode="numeric" placeholder="0" data-extra-key="${escapeAttrValue(price.key)}" name="extra-${escapeAttrValue(price.key)}" value="${current[price.key] || ""}"></label>`,
+      )
+      .join("") +
+    `<label class="booking-strom-row"><input type="checkbox" name="electricity"${electricity ? ' checked=""' : ""}> <span>${escapeAttrValue(getPriceLabel("strom", t("Strom", "Electricity")))}</span></label>`;
 };
 
 const getZoneAvailability = (pitches) => {
@@ -1612,7 +1550,8 @@ const submitBooking = async () => {
     arrival: data.get("arrival"),
     departure: data.get("departure"),
     preferredPitch: data.get("preferredPitch"),
-    pitchTypes: data.getAll("pitch"),
+    extras: getSelectedExtras(),
+    electricity: data.get("electricity") === "on",
     adults: Number(data.get("adults") || 0),
     children: Number(data.get("children") || 0),
     childrenAge: data.get("childrenAge"),
@@ -3786,7 +3725,7 @@ const init = async () => {
       event.preventDefault();
 
       const data = new FormData(bookingForm);
-      const pitchTypes = data.getAll("pitch");
+      const selectedExtras = getSelectedExtras();
       const children = Number(data.get("children") || 0);
       const requiredValues = [
         data.get("name"),
@@ -3808,8 +3747,8 @@ const init = async () => {
         return;
       }
 
-      if (pitchTypes.length === 0) {
-        formStatus.textContent = t("Bitte mindestens eine Platzart auswählen.", "Please choose at least one pitch type.");
+      if (Object.keys(selectedExtras).filter((key) => key !== "hund").length === 0) {
+        formStatus.textContent = t("Bitte mindestens ein Fahrzeug oder Zelt angeben.", "Please enter at least one vehicle or tent.");
         return;
       }
 
