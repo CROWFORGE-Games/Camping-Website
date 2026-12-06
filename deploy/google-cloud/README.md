@@ -15,24 +15,23 @@ Camping-App), Logins in **Firebase Authentication**, Bild-Uploads im Cloud-Stora
 
 ```powershell
 .\deploy\google-cloud\deploy.ps1 `
-  -ProjectId "DEIN_GCP_PROJEKT" `
-  -Region "europe-west3" `
-  -ServiceName "camping-website" `
   -BucketName "dein-bestehender-state-bucket" `
-  -FirestoreDatabaseId "deine-datenbank" `
   -FirebaseWebApiKey "AIza..." `
   -AdminEmail "admin@deinedomain.at" `
   -ResendFromEmail "noreply@deinedomain.at" `
   -ResendApiKeySecret "resend-api-key"
 ```
 
+Standardwerte: Projekt `crowforge-platform`, Region `europe-west1`, Service `camping-website`.
+Bereits gesetzte Variablen und Secrets (z. B. `RESEND_API_KEY`) bleiben erhalten.
+
 Das Skript
 
 - aktiviert die nötigen APIs,
 - gibt dem Service Account `roles/datastore.user`, `roles/firebaseauth.admin` und
   `roles/storage.objectAdmin` auf den Bucket,
-- deployt ohne Volume-Mount und entfernt die alten Secrets `SESSION_SECRET`, `ADMIN_PASSWORD`
-  und `GOOGLE_APPS_SCRIPT_TOKEN` aus der Service-Konfiguration.
+- deployt ohne Volume-Mount. Alte Variablen (`SESSION_SECRET`, `ADMIN_PASSWORD`, `GOOGLE_APPS_SCRIPT_*`,
+  `DATA_DIR`) werden ignoriert und können nach erfolgreichem Test entfernt werden.
 
 Den bisherigen State-Bucket weiterzuverwenden ist gewollt: bereits hochgeladene Bilder liegen dort
 schon unter `uploads/` und bleiben unter denselben URLs erreichbar.

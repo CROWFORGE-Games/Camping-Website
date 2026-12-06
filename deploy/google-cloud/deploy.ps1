@@ -2,9 +2,9 @@
 # Bild-Uploads im Cloud-Storage-Bucket unter uploads/).
 # Voraussetzung: gcloud mit eigenem Login. Es werden keine Service-Account-Keys erzeugt.
 param(
-  [Parameter(Mandatory = $true)][string]$ProjectId,
-  [Parameter(Mandatory = $true)][string]$Region,
-  [Parameter(Mandatory = $true)][string]$ServiceName,
+  [string]$ProjectId = "crowforge-platform",
+  [string]$Region = "europe-west1",
+  [string]$ServiceName = "camping-website",
   # Bestehender State-Bucket kann weiterverwendet werden (Uploads liegen schon unter uploads/)
   [Parameter(Mandatory = $true)][string]$BucketName,
   [string]$ServiceAccountName = "camping-website-runner",
@@ -22,7 +22,6 @@ param(
 $ErrorActionPreference = "Stop"
 $ProjectRoot = (Resolve-Path (Join-Path $PSScriptRoot "..\..")).Path
 $ServiceAccountEmail = "$ServiceAccountName@$ProjectId.iam.gserviceaccount.com"
-$EnvFile = Join-Path $PSScriptRoot "cloudrun.env.generated.yaml"
 
 gcloud config set project $ProjectId
 
@@ -46,20 +45,21 @@ if (-not $bucketExists) {
 gcloud storage buckets add-iam-policy-binding "gs://$BucketName" `
   --member="serviceAccount:$ServiceAccountEmail" --role="roles/storage.objectAdmin" | Out-Null
 
-@"
-NODE_ENV: "production"
-TRUST_PROXY: "1"
-SESSION_COOKIE_SECURE: "true"
-FIREBASE_PROJECT_ID: "$ProjectId"
-FIRESTORE_DATABASE_ID: "$FirestoreDatabaseId"
-FIREBASE_WEB_API_KEY: "$FirebaseWebApiKey"
-STORAGE_BUCKET: "$BucketName"
-ADMIN_EMAIL: "$AdminEmail"
-BOOKING_RECIPIENT_EMAIL: "$BookingRecipientEmail"
-BOOKING_PHONE: "$BookingPhone"
-RESEND_FROM_EMAIL: "$ResendFromEmail"
-RESEND_FROM_NAME: "$ResendFromName"
-"@ | Set-Content -Encoding utf8 $EnvFile
+# Nur diese Variablen setzen/aktualisieren – bereits gesetzte (z. B. RESEND_API_KEY) bleiben erhalten.
+$envVars = @(
+  "NODE_ENV=production",
+  "TRUST_PROXY=1",
+  "SESSION_COOKIE_SECURE=true",
+  "FIREBASE_PROJECT_ID=$ProjectId",
+  "FIRESTORE_DATABASE_ID=$FirestoreDatabaseId",
+  "FIREBASE_WEB_API_KEY=$FirebaseWebApiKey",
+  "STORAGE_BUCKET=$BucketName",
+  "ADMIN_EMAIL=$AdminEmail",
+  "BOOKING_RECIPIENT_EMAIL=$BookingRecipientEmail",
+  "BOOKING_PHONE=$BookingPhone",
+  "RESEND_FROM_EMAIL=$ResendFromEmail",
+  "RESEND_FROM_NAME=$ResendFromName"
+)
 
 # Kein Volume-Mount und kein max-instances=1 mehr nötig: der Service ist zustandslos.
 $deployArgs = @(
@@ -70,9 +70,9 @@ $deployArgs = @(
   "--allow-unauthenticated",
   "--port", "8080",
   "--max-instances", "3",
-  "--env-vars-file", $EnvFile,
-  "--clear-volumes", "--clear-volume-mounts",
-  "--remove-secrets", "SESSION_SECRET,ADMIN_PASSWORD,GOOGLE_APPS_SCRIPT_TOKEN"
+  "--update-env-vars", ("^@^" + ($envVars -join "@")),
+  "--concurrency", "80",
+  "--clear-volumes", "--clear-volume-mounts"
 )
 if ($ResendApiKeySecret) {
   gcloud secrets add-iam-policy-binding $ResendApiKeySecret --member="serviceAccount:$ServiceAccountEmail" --role="roles/secretmanager.secretAccessor" | Out-Null
@@ -81,4 +81,4 @@ if ($ResendApiKeySecret) {
 
 & gcloud @deployArgs
 Write-Host "Deployment abgeschlossen."
-Write-Host "Die alten Secrets <service>-session-secret, -admin-password und -apps-script-token koennen danach geloescht werden."
+Write-Host "Alte Variablen (SESSION_SECRET, ADMIN_PASSWORD, GOOGLE_APPS_SCRIPT_*, DATA_DIR) werden nicht mehr genutzt und koennen spaeter entfernt werden."
