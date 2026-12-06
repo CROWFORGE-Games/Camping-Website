@@ -28,21 +28,35 @@
   animation-timing-function: ease;
 }
 
-::view-transition-group(site-header),
-::view-transition-group(nav-active) {
-  animation-duration: 0.32s;
-  animation-timing-function: cubic-bezier(0.2, 0.8, 0.2, 1);
+/* Header steht still und zeigt sofort den neuen Zustand (kein Überblenden). */
+::view-transition-group(site-header) {
+  animation: none;
 }
 
-::view-transition-old(site-header),
+::view-transition-old(site-header) {
+  animation: none;
+  opacity: 0;
+}
+
 ::view-transition-new(site-header) {
   animation: none;
-  mix-blend-mode: normal;
 }
 
-::view-transition-old(nav-active),
-::view-transition-new(nav-active) {
+/* Nur der runde Rahmen gleitet zum neuen Menüpunkt. */
+::view-transition-group(nav-indicator) {
+  animation-duration: 0.38s;
+  animation-timing-function: cubic-bezier(0.25, 0.9, 0.25, 1);
+}
+
+::view-transition-old(nav-indicator),
+::view-transition-new(nav-indicator) {
+  animation: none;
+  width: 100%;
   height: 100%;
+}
+
+::view-transition-old(nav-indicator) {
+  opacity: 0;
 }
 
 :root {
@@ -164,6 +178,7 @@ a {
 }
 
 .site-nav {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 0.35rem;
@@ -173,6 +188,10 @@ a {
 /* Alle Menüpunkte haben dieselbe Schrift und dasselbe Padding,
    damit der Header beim Seitenwechsel nicht springt. */
 .site-nav a {
+  position: relative;
+  z-index: 1;
+  display: inline-grid;
+  justify-items: center;
   white-space: nowrap;
   padding: 0.5rem 0.75rem;
   border-radius: 999px;
@@ -188,11 +207,64 @@ a {
   background: rgba(22, 48, 57, 0.06);
 }
 
+/* Platzhalter in Fettschrift (unsichtbar, Höhe 0): reserviert die Breite des
+   fetten Textes, damit der Header beim Wechsel auf fett nicht springt. */
+.site-nav a:not(.nav-cta)::after {
+  content: attr(data-label);
+  height: 0;
+  overflow: hidden;
+  visibility: hidden;
+  font-weight: 700;
+  pointer-events: none;
+  user-select: none;
+}
+
 .site-nav a.is-active {
   color: var(--text);
-  background: rgba(22, 48, 57, 0.1);
-  box-shadow: inset 0 0 0 1px rgba(22, 48, 57, 0.08);
-  view-transition-name: nav-active;
+  font-weight: 700;
+}
+
+.site-nav a.is-active:hover,
+.site-nav a.is-active:focus-visible {
+  background: transparent;
+}
+
+/* Runder Rahmen hinter dem aktiven Menüpunkt; gleitet beim Seitenwechsel. */
+.nav-indicator {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 0;
+  width: 0;
+  height: 0;
+  border-radius: 999px;
+  background: rgba(22, 48, 57, 0.08);
+  box-shadow: inset 0 0 0 1.5px rgba(22, 48, 57, 0.22);
+  pointer-events: none;
+  opacity: 0;
+  view-transition-name: nav-indicator;
+}
+
+.site-nav.has-indicator .nav-indicator {
+  opacity: 1;
+}
+
+/* Rückfall ohne JS: Rahmen direkt am aktiven Link. */
+.site-nav:not(.has-indicator) a.is-active {
+  background: rgba(22, 48, 57, 0.08);
+  box-shadow: inset 0 0 0 1.5px rgba(22, 48, 57, 0.22);
+}
+
+/* Text wird während des Gleitens weich fett (variable Schrift). */
+html:active-view-transition .site-nav a.is-active {
+  animation: nav-text-bold 0.38s ease both;
+}
+
+@keyframes nav-text-bold {
+  from {
+    font-weight: 500;
+    color: var(--text-soft);
+  }
 }
 
 .site-nav a.nav-cta {
@@ -206,7 +278,6 @@ a {
   color: #fff !important;
   isolation: isolate;
   box-shadow: none;
-  view-transition-name: none;
 }
 
 .nav-cta::before {
@@ -2775,6 +2846,10 @@ label:has(select[required]) > span::after,
     opacity: 1;
     visibility: visible;
     transition: max-height 0.3s ease, opacity 0.2s ease, padding-top 0.3s ease, visibility 0s;
+  }
+
+  .site-nav a {
+    justify-items: start;
   }
 
   .site-nav a.nav-cta {

@@ -1993,6 +1993,8 @@ const applyLanguageState = () => {
   updateContactLinks();
   updateLanguageLinks();
   syncLanguageButtons();
+  syncNavLabels();
+  placeNavIndicator();
 };
 
 const setLanguage = (language, { reload = false } = {}) => {
@@ -2110,6 +2112,45 @@ const initParallaxBanners = () => {
   updateParallax();
   window.addEventListener("scroll", scheduleParallax, { passive: true });
   window.addEventListener("resize", scheduleParallax, { passive: true });
+};
+
+// Runder Rahmen hinter dem aktiven Menüpunkt. Ein eigenes Element, damit beim
+// Seitenwechsel nur der Rahmen gleitet und die Texte nicht überblenden.
+const syncNavLabels = () => {
+  nav?.querySelectorAll("a:not(.nav-cta)").forEach((link) => {
+    link.dataset.label = link.textContent.trim();
+  });
+};
+
+let placeNavIndicator = () => {};
+const initNavIndicator = () => {
+  if (!nav) {
+    return;
+  }
+  let indicator = nav.querySelector(".nav-indicator");
+  if (!indicator) {
+    indicator = document.createElement("span");
+    indicator.className = "nav-indicator";
+    indicator.setAttribute("aria-hidden", "true");
+    nav.prepend(indicator);
+  }
+  syncNavLabels();
+  placeNavIndicator = () => {
+    const active = nav.querySelector("a.is-active:not(.nav-cta)");
+    if (!active) {
+      nav.classList.remove("has-indicator");
+      return;
+    }
+    indicator.style.width = `${active.offsetWidth}px`;
+    indicator.style.height = `${active.offsetHeight}px`;
+    indicator.style.transform = `translate(${active.offsetLeft}px, ${active.offsetTop}px)`;
+    nav.classList.add("has-indicator");
+  };
+  placeNavIndicator();
+  if ("ResizeObserver" in window) {
+    new ResizeObserver(() => placeNavIndicator()).observe(nav);
+  }
+  document.fonts?.ready.then(() => placeNavIndicator());
 };
 
 // Seiten im Hintergrund vorladen, sobald der Mauszeiger auf einem Link verweilt
@@ -3473,6 +3514,7 @@ const initPublicEditor = async () => {
 
 initLanguageSwitch();
 applyLanguageState();
+initNavIndicator();
 initOverviewCardLinks();
 initParallaxBanners();
 initPageReadyState();
