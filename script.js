@@ -411,6 +411,8 @@ const ATTRIBUTE_TRANSLATIONS = {
   "Seeplätze Detailansicht": "Lake pitches detailed view",
   "Luftbild des Hiasen Hofs am Thiersee": "Aerial view of Hiasen Hof at Lake Thiersee",
   "Zonen": "Zones",
+  "Zurück zur Übersicht": "Back to overview",
+  "Zone antippen zum Hineinzoomen": "Tap a zone to zoom in",
   "Suche freie Plätze": "Searching free pitches",
   // Karte / Accessibility
   "Karte Hiasen Hof": "Map Hiasen Hof",
@@ -991,10 +993,28 @@ const createPitchButton = (pitch, isReadonly) => {
       }
       setSelectedPitch(button);
       closePitchDetail();
+      if (selectedBookingPitch === button) {
+        scrollToBookingForm();
+      }
     });
   }
 
   return button;
+};
+
+const scrollToBookingForm = () => {
+  const form = document.querySelector("#booking-form");
+  if (!form) {
+    return;
+  }
+  window.setTimeout(() => scrollBelowHeader(form), 260);
+};
+
+const scrollBelowHeader = (element) => {
+  const header = document.querySelector(".site-header");
+  const headerBottom = header ? Math.max(0, header.getBoundingClientRect().bottom) : 0;
+  const top = window.scrollY + element.getBoundingClientRect().top - headerBottom - 12;
+  window.scrollTo({ top: Math.max(0, top), behavior: "smooth" });
 };
 
 const ensureSelectedPitchStillAvailable = () => {
@@ -1089,6 +1109,263 @@ const selectAnyPitchInZone = (zone) => {
   pitchSelectionStatus.textContent = `Ausgewählt: ${preferredPitchInput.value}`;
   updateBookingEstimate();
   closePitchDetail();
+  scrollToBookingForm();
+};
+
+// ─── Zoom-Lageplan ──────────────────────────────────────────────────────────
+// Lage der Detailbilder auf dem Luftbild (assets/image.png, 1028 x 552 px),
+// per Bildabgleich der Zone*.png ermittelt.
+const ZONE_MAP_SIZE = { width: 1028, height: 552 };
+const ZONE_MAP_BOXES = {
+  wiese1: { x: 481, y: 69, w: 128, h: 128 },
+  wiese2: { x: 190, y: 235, w: 102, h: 205 },
+  wiese3: { x: 167, y: 68, w: 82, h: 164 },
+  see: { x: 666, y: 350, w: 266, h: 133 },
+};
+
+const getPitchLayout = (zone, pitches) => {
+  reconcilePitchTemplateWithPitches(zone, pitches);
+  const template = getPitchTemplate(zone);
+  const points = template ? Array.from(template.content.querySelectorAll("[data-pitch-number]")) : [];
+  if (points.length > 0) {
+    return points.map((point) => ({
+      number: String(point.dataset.pitchNumber || "").trim(),
+      left: point.style.left,
+      top: point.style.top,
+    }));
+  }
+  return getFallbackLayout(zone).map((layout) => ({ ...layout, number: String(layout.number) }));
+};
+
+const getZoneMap = () => document.querySelector("[data-zone-map]");
+
+const createZoomPitchButton = (pitch, isReadonly) => {
+  const button = createPitchButton(pitch, isReadonly);
+  if (isReadonly && pitch.status === "free") {
+    // Lageplan: freier Platz führt direkt zur Buchung mit vorausgewähltem Platz.
+    button.classList.remove("is-readonly");
+    button.removeAttribute("aria-disabled");
+    button.title = t("Diesen Platz anfragen", "Request this pitch");
+    button.addEventListener("click", () => {
+      if (editorState.active) {
+        return;
+      }
+      window.location.href = `./buchen.html?platz=${encodeURIComponent(button.dataset.pitchLabel || "")}`;
+    });
+  }
+  return button;
+};
+
+const renderZoneLayer = (map, zone, { animate = true } = {}) => {
+  const box = ZONE_MAP_BOXES[zone];
+  const world = map.querySelector(".zone-map-world");
+  if (!box || !world) {
+    return;
+  }
+  const isReadonly = map.dataset.readonly === "true";
+  const pitches = groupedPitches().get(zone) || [];
+  const signature = `${currentLanguage}|${pitches.map((pitch) => `${pitch.number}:${pitch.status}`).join(",")}|${preferredPitchInput?.value || ""}`;
+
+  let layer = world.querySelector(`.zone-detail-layer[data-zone="${zone}"]`);
+  if (layer && layer.dataset.signature === signature) {
+    return;
+  }
+
+  if (!layer) {
+    layer = document.createElement("div");
+    layer.className = "zone-detail-layer";
+    layer.dataset.zone = zone;
+    layer.style.left = `${(box.x / ZONE_MAP_SIZE.width) * 100}%`;
+    layer.style.top = `${(box.y / ZONE_MAP_SIZE.height) * 100}%`;
+    layer.style.width = `${(box.w / ZONE_MAP_SIZE.width) * 100}%`;
+    layer.style.height = `${(box.h / ZONE_MAP_SIZE.height) * 100}%`;
+    const image = document.createElement("img");
+    image.className = "zone-detail-photo";
+    image.src = normalizedZoneMeta[zone]?.image || "";
+    image.alt = "";
+    layer.appendChild(image);
+    const overlay = document.createElement("div");
+    overlay.className = "zone-detail-points";
+    layer.appendChild(overlay);
+    world.appendChild(layer);
+  }
+
+  layer.dataset.signature = signature;
+  layer.classList.toggle("is-static", !animate);
+  layer.classList.toggle("is-dense", pitches.length > 16);
+  const overlay = layer.querySelector(".zone-detail-points");
+  overlay.innerHTML = "";
+  const pitchByNumber = new Map(pitches.map((pitch) => [String(pitch.number), pitch]));
+  getPitchLayout(zone, pitches).forEach((layout, index) => {
+    const pitch = pitchByNumber.get(layout.number);
+    if (!pitch) {
+      return;
+    }
+    const button = createZoomPitchButton(pitch, isReadonly);
+    button.classList.add("zone-pitch");
+    button.style.left = layout.left;
+    button.style.top = layout.top;
+    button.style.setProperty("--i", String(index));
+    overlay.appendChild(button);
+  });
+};
+
+const updateZoneToolbar = (map, zone) => {
+  const toolbar = map.querySelector(".zone-map-toolbar");
+  if (!toolbar) {
+    return;
+  }
+  const pitches = groupedPitches().get(zone) || [];
+  const title = toolbar.querySelector("[data-zone-toolbar-title]");
+  const count = toolbar.querySelector("[data-zone-toolbar-count]");
+  const anyButton = toolbar.querySelector("[data-zone-any]");
+  if (title) {
+    title.textContent = getZoneDisplayName(zone);
+  }
+  if (count) {
+    const { state, text } = getZoneAvailability(pitches.length ? pitches : [{ status: "occupied" }]);
+    count.className = `availability-zone-count ${pitches.length ? state : "is-loading"}`;
+    count.textContent = pitches.length ? text : t("Suche freie Plätze", "Searching free pitches");
+  }
+  if (anyButton) {
+    anyButton.hidden = map.dataset.readonly === "true";
+    anyButton.textContent = t("Beliebiger Platz hier", "Any pitch here");
+  }
+};
+
+const applyZoneZoom = (map, zone, { instant = false } = {}) => {
+  const world = map.querySelector(".zone-map-world");
+  const box = ZONE_MAP_BOXES[zone];
+  if (!world || !box) {
+    return;
+  }
+  const width = map.clientWidth;
+  const ratio = width / ZONE_MAP_SIZE.width;
+  const baseHeight = ZONE_MAP_SIZE.height * ratio;
+  const boxW = box.w * ratio;
+  const boxH = box.h * ratio;
+  const toolbar = map.querySelector(".zone-map-toolbar");
+  const toolbarSpace = (toolbar && !toolbar.hidden ? toolbar.offsetHeight : 48) + 16;
+  const maxHeight = Math.max(baseHeight, window.innerHeight * 0.78);
+  const targetHeight = Math.max(baseHeight, Math.min(width * (box.h / box.w) * 0.96 + toolbarSpace + 8, maxHeight));
+  const scale = Math.min((width * 0.96) / boxW, (targetHeight - toolbarSpace - 12) / boxH);
+  const translateX = width / 2 - (box.x * ratio + boxW / 2) * scale;
+  const translateY = toolbarSpace / 2 + targetHeight / 2 - (box.y * ratio + boxH / 2) * scale;
+
+  map.classList.toggle("is-instant", instant);
+  map.style.height = `${targetHeight}px`;
+  world.style.setProperty("--zoom", String(scale));
+  world.style.transform = `translate(${translateX}px, ${translateY}px) scale(${scale})`;
+};
+
+const zoomIntoZone = (map, zone) => {
+  if (!ZONE_MAP_BOXES[zone]) {
+    return;
+  }
+  const previous = map.dataset.activeZone;
+  map.dataset.activeZone = zone;
+  renderZoneLayer(map, zone);
+  updateZoneToolbar(map, zone);
+
+  if (!previous) {
+    map.style.height = `${map.clientHeight}px`;
+    void map.offsetHeight;
+  }
+  map.classList.add("is-zoomed");
+  map.querySelectorAll(".zone-detail-layer").forEach((layer) => {
+    layer.classList.toggle("is-open", layer.dataset.zone === zone);
+  });
+  map.querySelectorAll(".zone-shape").forEach((shape) => {
+    shape.classList.toggle("is-current", shape.dataset.zone === zone);
+  });
+  const toolbar = map.querySelector(".zone-map-toolbar");
+  if (toolbar) {
+    toolbar.hidden = false;
+  }
+  applyZoneZoom(map, zone);
+
+  const header = document.querySelector(".site-header");
+  const headerBottom = header ? Math.max(0, header.getBoundingClientRect().bottom) : 0;
+  const rect = map.getBoundingClientRect();
+  if (rect.top < headerBottom || rect.top > window.innerHeight * 0.35) {
+    scrollBelowHeader(map);
+  }
+};
+
+const zoomOutZoneMap = (map) => {
+  if (!map || !map.dataset.activeZone) {
+    return;
+  }
+  const world = map.querySelector(".zone-map-world");
+  delete map.dataset.activeZone;
+  map.classList.remove("is-zoomed", "is-instant");
+  map.querySelectorAll(".zone-detail-layer, .zone-shape").forEach((node) => node.classList.remove("is-open", "is-current"));
+  map.style.height = `${(map.clientWidth * ZONE_MAP_SIZE.height) / ZONE_MAP_SIZE.width}px`;
+  if (world) {
+    world.style.transform = "";
+    world.style.setProperty("--zoom", "1");
+  }
+  const toolbar = map.querySelector(".zone-map-toolbar");
+  if (toolbar) {
+    toolbar.hidden = true;
+  }
+  window.setTimeout(() => {
+    if (!map.dataset.activeZone) {
+      map.style.height = "";
+    }
+  }, 900);
+};
+
+const refreshZoneMap = () => {
+  const map = getZoneMap();
+  const zone = map?.dataset.activeZone;
+  if (!map || !zone) {
+    return;
+  }
+  renderZoneLayer(map, zone, { animate: false });
+  updateZoneToolbar(map, zone);
+};
+
+const bindZoneMap = () => {
+  const map = getZoneMap();
+  if (!map) {
+    return;
+  }
+  map.querySelector("[data-zone-back]")?.addEventListener("click", () => zoomOutZoneMap(map));
+  map.querySelector("[data-zone-any]")?.addEventListener("click", () => {
+    if (map.dataset.activeZone) {
+      selectAnyPitchInZone(map.dataset.activeZone);
+    }
+  });
+  document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && map.dataset.activeZone && (!pitchDetailModal || pitchDetailModal.hidden)) {
+      zoomOutZoneMap(map);
+    }
+  });
+  let resizeFrame = 0;
+  window.addEventListener("resize", () => {
+    window.cancelAnimationFrame(resizeFrame);
+    resizeFrame = window.requestAnimationFrame(() => {
+      if (map.dataset.activeZone) {
+        applyZoneZoom(map, map.dataset.activeZone, { instant: true });
+      }
+    });
+  });
+};
+
+const applyPitchFromQuery = () => {
+  const label = new URLSearchParams(window.location.search).get("platz");
+  if (!label || !preferredPitchInput || !pitchSelectionStatus) {
+    return;
+  }
+  const pitch = (bootstrapData.pitches || []).find((entry) => formatPitchLabel(entry.zone, entry.number) === label);
+  if (!pitch || pitch.status !== "free") {
+    return;
+  }
+  const button = createPitchButton(pitch, false);
+  setSelectedPitch(button);
+  refreshZoneMap();
+  scrollToBookingForm();
 };
 
 const closePitchDetail = () => {
@@ -1280,6 +1557,7 @@ const refreshPublicData = async ({ showLoading = true } = {}) => {
     if (activeDetailZone && pitchDetailModal && !pitchDetailModal.hidden) {
       openPitchDetail(activeDetailZone, activeDetailReadonly);
     }
+    refreshZoneMap();
   } finally {
     if (!unchanged) {
       setAvailabilityLoading(false);
@@ -3241,12 +3519,20 @@ const init = async () => {
   await refreshPublicData();
   closePitchDetail();
   bindZoneHighlight();
+  bindZoneMap();
+  applyPitchFromQuery();
 
   zoneDetailTriggers.forEach((trigger) => {
     trigger.addEventListener("click", () => {
       const zone = trigger.dataset.zoneDetailTrigger;
       const isReadonly = trigger.dataset.zoneReadonly === "true";
-      openPitchDetail(zone, isReadonly);
+      const zoneMap = getZoneMap();
+      if (zoneMap && !editorState.active) {
+        zoomIntoZone(zoneMap, zone);
+      } else {
+        // Im Editor-Modus bleibt die Detailansicht (Dialog), dort werden Positionen gezogen und gespeichert.
+        openPitchDetail(zone, isReadonly);
+      }
       refreshPublicData().catch(() => {});
     });
   });
