@@ -3600,13 +3600,19 @@ label:has(select[required]) > span::after,
   outline: 0.32px dashed rgba(255, 255, 255, 0.9);
   outline-offset: -1px;
   box-shadow: 0 0 0 0.3px rgba(255, 255, 255, 0.25), 0 4px 14px rgba(0, 0, 0, 0.45);
-  transition: opacity 450ms ease;
+  transition: opacity 380ms ease;
+}
+
+.zone-map.is-closing .zone-detail-layer {
+  opacity: 0;
+  visibility: hidden;
+  transition: none;
 }
 
 .zone-detail-layer.is-open {
   opacity: 1;
   pointer-events: auto;
-  transition-delay: 420ms;
+  transition-delay: 220ms;
 }
 
 .zone-detail-photo {
@@ -3626,26 +3632,26 @@ label:has(select[required]) > span::after,
   position: absolute;
   display: grid;
   place-items: center;
-  width: 2.3rem;
+  width: 2.6rem;
   min-width: 0;
-  height: 2.3rem;
+  height: 2.6rem;
   padding: 0;
-  border: 2px solid #2f8f4e;
+  border: 3px solid #2f8f4e;
   border-radius: 50%;
   background: #ffffff;
   color: var(--text);
-  font-size: 0.9rem;
-  font-weight: 700;
+  font-size: 1rem;
+  font-weight: 800;
   line-height: 1;
-  margin: -1.15rem 0 0 -1.15rem;
+  margin: -1.3rem 0 0 -1.3rem;
   box-shadow: 0 6px 16px rgba(9, 28, 33, 0.4);
   transform: scale(calc(1 / var(--zoom)));
   transition: scale 160ms ease, box-shadow 160ms ease, background 160ms ease;
 }
 
 .zone-detail-layer.is-open:not(.is-static) .zone-pitch {
-  animation: zone-pitch-in 420ms cubic-bezier(0.3, 1.5, 0.5, 1) backwards;
-  animation-delay: calc(700ms + var(--i, 0) * 35ms);
+  animation: zone-pitch-in 360ms cubic-bezier(0.3, 1.5, 0.5, 1) backwards;
+  animation-delay: calc(380ms + var(--i, 0) * 18ms);
 }
 
 @keyframes zone-pitch-in {
@@ -3668,7 +3674,8 @@ label:has(select[required]) > span::after,
 }
 
 .zone-detail-points .zone-pitch:hover:not(:disabled):not(.is-readonly) {
-  scale: 1.15;
+  transform: scale(calc(1 / var(--zoom)));
+  scale: 1.08;
   box-shadow: 0 10px 24px rgba(9, 28, 33, 0.5);
 }
 
