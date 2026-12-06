@@ -255,25 +255,6 @@ const normalizePitchZone = (value) => {
   return normalized;
 };
 
-const parsePitchStatusFromSheet = (status) => {
-  const normalized = String(status || "").trim().toLowerCase();
-
-  if (!normalized) {
-    return "free";
-  }
-  if (normalized === "0" || normalized === "frei" || normalized === "free") {
-    return "free";
-  }
-  if (normalized === "1" || normalized === "reserviert" || normalized === "reserved") {
-    return "reserved";
-  }
-  if (normalized === "2" || normalized === "besetzt" || normalized === "occupied") {
-    return "occupied";
-  }
-
-  return null;
-};
-
 const zoneLabelForZone = (zone) => {
   const map = {
     wiese1: "Wiese 1",
@@ -1343,7 +1324,7 @@ app.post("/api/admin/inquiries/booking/:id/confirm", requireAuth, asyncRoute(asy
     confirmedAt: nowIso,
   });
 
-  res.json({ ok: true, spotsWarning: null });
+  res.json({ ok: true });
 }));
 
 app.delete("/api/admin/inquiries/:type/:id", requireAuth, asyncRoute(async (req, res) => {
