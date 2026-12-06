@@ -2141,40 +2141,37 @@ const initOverviewCardLinks = () => {
   });
 };
 
+// Parallaxe im Kopfbereich: Moderne Browser erledigen das per CSS
+// (animation-timeline: scroll(), siehe styles.css) ohne JavaScript. Nur sonst
+// (z. B. Firefox) wird hier pro Frame ein Fortschritt 0..1 gesetzt; bewegt
+// wird ausschließlich per transform.
 const initParallaxBanners = () => {
-  const layers = Array.from(document.querySelectorAll(".hero-backdrop, .page-hero"));
-  if (!layers.length) {
-    return;
-  }
+  const roots = Array.from(document.querySelectorAll(".hero-home, .page-hero"));
+  if (!roots.length) return;
+  if (window.CSS?.supports?.("animation-timeline: scroll()")) return;
+  if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
 
-  if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
-    return;
-  }
-
-  // Max. einmal pro Frame rechnen und nur, solange das Banner sichtbar ist.
+  document.documentElement.classList.add("js-parallax");
   let framePending = false;
-  const updateParallax = () => {
+  let lastProgress = -1;
+  const update = () => {
     framePending = false;
-    const viewportHeight = window.innerHeight;
-    layers.forEach((layer) => {
-      const rect = layer.getBoundingClientRect();
-      if (rect.bottom < 0 || rect.top > viewportHeight) {
-        return;
-      }
-      const shift = Math.max(-36, Math.min(36, rect.top * -0.08));
-      layer.style.setProperty("--hero-shift", `${shift.toFixed(1)}px`);
-    });
+    const progress = Math.min(1, Math.max(0, window.scrollY / window.innerHeight));
+    // Nach dem Kopfbereich nichts mehr anfassen
+    if (progress === lastProgress) return;
+    lastProgress = progress;
+    roots.forEach((root) => root.style.setProperty("--hero-p", progress.toFixed(4)));
   };
-  const scheduleParallax = () => {
+  const schedule = () => {
     if (!framePending) {
       framePending = true;
-      requestAnimationFrame(updateParallax);
+      requestAnimationFrame(update);
     }
   };
 
-  updateParallax();
-  window.addEventListener("scroll", scheduleParallax, { passive: true });
-  window.addEventListener("resize", scheduleParallax, { passive: true });
+  update();
+  window.addEventListener("scroll", schedule, { passive: true });
+  window.addEventListener("resize", schedule, { passive: true });
 };
 
 // Runder Rahmen hinter dem aktiven Menüpunkt. Ein eigenes Element, damit beim
