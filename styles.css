@@ -3498,12 +3498,12 @@ label:has(select[required]) > span::after,
 }
 
 .pitch-detail-map.is-zone-wiese1 .pitch-detail-canvas {
-  max-width: min(100%, 62vh);
+  max-width: 100%;
 }
 
 .pitch-detail-map.is-zone-wiese2 .pitch-detail-canvas,
 .pitch-detail-map.is-zone-wiese3 .pitch-detail-canvas {
-  max-width: min(100%, 29vh);
+  max-width: 100%;
 }
 
 .pitch-detail-photo {
@@ -3587,7 +3587,7 @@ label:has(select[required]) > span::after,
 
   .pitch-detail-map.is-zone-wiese2 .pitch-detail-canvas,
   .pitch-detail-map.is-zone-wiese3 .pitch-detail-canvas {
-    max-width: min(100%, 44vh);
+    max-width: 100%;
   }
 }
 
@@ -3671,10 +3671,7 @@ label:has(select[required]) > span::after,
   z-index: 3;
   opacity: 0;
   pointer-events: none;
-  border-radius: 1.5px;
-  outline: 0.32px dashed rgba(255, 255, 255, 0.9);
-  outline-offset: -1px;
-  box-shadow: 0 0 0 0.3px rgba(255, 255, 255, 0.25), 0 4px 14px rgba(0, 0, 0, 0.45);
+  overflow: hidden;
   transition: opacity 380ms ease;
 }
 
@@ -3884,16 +3881,17 @@ label:has(select[required]) > span::after,
   }
 
   .zone-detail-points .zone-pitch {
-    width: 1.9rem;
-    height: 1.9rem;
-    margin: -0.95rem 0 0 -0.95rem;
-    font-size: 0.78rem;
+    width: 1.65rem;
+    height: 1.65rem;
+    margin: -0.825rem 0 0 -0.825rem;
+    border-width: 2px;
+    font-size: 0.7rem;
   }
 
   .zone-detail-layer.is-dense .zone-pitch {
-    width: 1.5rem;
-    height: 1.5rem;
-    margin: -0.75rem 0 0 -0.75rem;
+    width: 1.4rem;
+    height: 1.4rem;
+    margin: -0.7rem 0 0 -0.7rem;
     border-width: 1.5px;
     font-size: 0.66rem;
   }
@@ -3961,6 +3959,121 @@ label:has(select[required]) > span::after,
 body.is-editor-active .pitch-detail-overlay .pitch-point {
   pointer-events: auto;
   cursor: grab;
+}
+
+.zone-detail-outline {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.zone-detail-dim {
+  fill: rgba(9, 28, 33, 0.42);
+}
+
+.zone-detail-outline polygon {
+  fill: none;
+  stroke: rgba(214, 245, 196, 0.95);
+  stroke-width: calc(2.4px / var(--zoom, 1));
+  stroke-dasharray: calc(8px / var(--zoom, 1)) calc(6px / var(--zoom, 1));
+  stroke-linejoin: round;
+  vector-effect: non-scaling-stroke;
+}
+
+.zone-map-credit {
+  position: absolute;
+  right: 0.6rem;
+  bottom: 0.45rem;
+  z-index: 2;
+  margin: 0;
+  color: rgba(255, 255, 255, 0.85);
+  font-size: 0.62rem;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.6);
+}
+
+.zone-map-credit a {
+  color: inherit;
+}
+
+/* Leiste über der Karte: immer gleich hoch, damit beim Zoomen nichts springt. */
+.zone-map-column {
+  display: grid;
+  gap: 0.6rem;
+  min-width: 0;
+}
+
+.zone-map-column .zone-map-toolbar {
+  position: static;
+  min-height: 3.1rem;
+  padding: 0.35rem;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.78);
+  box-shadow: none;
+  backdrop-filter: none;
+  animation: none;
+}
+
+.zone-map-column .zone-map-hint {
+  position: static;
+  padding: 0 0.85rem;
+  background: none;
+  color: var(--text-soft);
+  font-size: 0.86rem;
+}
+
+.zone-map-column .zone-map-back,
+.zone-map-column .zone-map-toolbar-info,
+.zone-map-column .zone-map-any {
+  display: none;
+}
+
+.zone-map-column.is-zoomed .zone-map-hint {
+  display: none;
+}
+
+.zone-map-column.is-zoomed .zone-map-back,
+.zone-map-column.is-zoomed .zone-map-toolbar-info {
+  display: flex;
+  animation: zone-toolbar-in 320ms ease backwards;
+}
+
+.zone-map-column.is-zoomed .zone-map-any:not([hidden]) {
+  display: inline-flex;
+  animation: zone-toolbar-in 320ms ease backwards;
+}
+
+@media (max-width: 640px) {
+  .zone-map-column .zone-map-toolbar {
+    flex-wrap: nowrap;
+    border-radius: 999px;
+  }
+
+  .zone-map-column .zone-map-toolbar-info .availability-zone-count {
+    display: none;
+  }
+
+  .zone-map-column .zone-map-any {
+    padding: 0.5rem 0.7rem;
+  }
+}
+
+/* Handy: Karte quadratischer, damit Zonen und Stellplätze groß genug sind. */
+@media (max-width: 640px) {
+  .zone-map {
+    aspect-ratio: 10 / 7;
+  }
+
+  .zone-map .zone-pin,
+  .zone-map .zone-landmark {
+    transform: translate(-50%, -50%) scale(calc(1 / var(--zoom, 1)));
+  }
+
+  .zone-map .zone-map-lake {
+    display: none;
+  }
 }
 
 /* Platzwahl mit Mengen (Fahrzeuge, Zelte, Hunde) + Strom */
