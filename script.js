@@ -1271,6 +1271,7 @@ const zoomIntoZone = (map, zone) => {
     map.style.height = `${map.clientHeight}px`;
     void map.offsetHeight;
   }
+  map.classList.remove("is-closing");
   map.classList.add("is-zoomed");
   map.querySelectorAll(".zone-detail-layer").forEach((layer) => {
     layer.classList.toggle("is-open", layer.dataset.zone === zone);
@@ -1298,12 +1299,13 @@ const zoomOutZoneMap = (map) => {
   }
   const world = map.querySelector(".zone-map-world");
   delete map.dataset.activeZone;
+  // Stellplätze sofort ausblenden, bevor der Zoom zurückläuft.
+  map.classList.add("is-closing");
   map.classList.remove("is-zoomed", "is-instant");
   map.querySelectorAll(".zone-detail-layer, .zone-shape").forEach((node) => node.classList.remove("is-open", "is-current"));
   map.style.height = `${(map.clientWidth * ZONE_MAP_SIZE.height) / ZONE_MAP_SIZE.width}px`;
   if (world) {
     world.style.transform = "";
-    world.style.setProperty("--zoom", "1");
   }
   const toolbar = map.querySelector(".zone-map-toolbar");
   if (toolbar) {
@@ -1312,6 +1314,8 @@ const zoomOutZoneMap = (map) => {
   window.setTimeout(() => {
     if (!map.dataset.activeZone) {
       map.style.height = "";
+      map.classList.remove("is-closing");
+      world?.style.setProperty("--zoom", "1");
     }
   }, 900);
 };
