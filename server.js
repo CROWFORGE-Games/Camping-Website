@@ -20,6 +20,7 @@ const mailer = require("./lib/mailer");
 const { GUEST_MAIL_KEYS, GUEST_MAIL_DEFAULTS, GUEST_MAIL_PLACEHOLDERS, guestMailWithDefaults, renderGuestMail } = require("./lib/guest-mail");
 const authService = require("./lib/auth");
 const content = require("./lib/content");
+const { createLageplanPdf } = require("./lib/lageplan-pdf");
 const Pricing = require("./lib/pricing");
 
 // Extras aus dem Formular: { key: Anzahl }, nur bekannte Schlüsselzeichen, 0–20.
@@ -953,6 +954,28 @@ const validateBooking = (booking) => {
 };
 
 // ─── Öffentliche API ─────────────────────────────────────────────────────────
+
+// Lageplan als PDF (A4 hoch) aus den aktuellen Daten. Kurz zwischengespeichert,
+// neu erzeugt, sobald sich Stellplätze, Positionen oder Einstellungen ändern.
+let lageplanPdfCache = { key: "", buffer: null, at: 0 };
+app.get("/lageplan.pdf", asyncRoute(async (_req, res) => {
+  const [siteContent, pitches, settings] = await Promise.all([repo.getContent(), loadPitches(), loadSettings()]);
+  const html = content.applyContent(readTemplate("lageplan.html"), siteContent, "de");
+  const key = JSON.stringify([siteContent.pitchPositions, pitches, settings.siteName, settings.bookingPhone, settings.bookingRecipientEmail, todayInVienna()]);
+  if (lageplanPdfCache.key !== key || !lageplanPdfCache.buffer) {
+    const doc = createLageplanPdf({ html, pitches, settings });
+    const chunks = [];
+    doc.on("data", (chunk) => chunks.push(chunk));
+    const done = new Promise((resolve, reject) => { doc.on("end", resolve); doc.on("error", reject); });
+    doc.end();
+    await done;
+    lageplanPdfCache = { key, buffer: Buffer.concat(chunks), at: Date.now() };
+  }
+  res.setHeader("Content-Type", "application/pdf");
+  res.setHeader("Content-Disposition", 'inline; filename="Lageplan-Hiasenhof.pdf"');
+  res.setHeader("Cache-Control", "public, max-age=300");
+  res.end(lageplanPdfCache.buffer);
+}));
 
 app.get("/api/public/bootstrap", asyncRoute(async (req, res) => {
   const [settings, prices, pitches] = await Promise.all([loadSettings(), loadPrices(), loadPitches()]);
