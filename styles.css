@@ -395,7 +395,9 @@ html:active-view-transition .site-nav a.is-active {
 }
 
 .hero-home .hero-backdrop {
+  z-index: 0;
   border-radius: 0;
+  box-shadow: none;
 }
 
 .hero-home-inner,
@@ -449,10 +451,32 @@ html:active-view-transition .site-nav a.is-active {
   align-items: end;
   margin-top: -6.5rem;
   padding-top: 6.5rem;
-  background:
-    linear-gradient(110deg, rgba(9, 28, 35, 0.88), rgba(10, 25, 31, 0.5)),
-    var(--c-bg, url("https://hiasenhof-thiersee.at/wp-content/uploads/2021/09/header_hiasenhof.jpg"))
-      center calc(50% + var(--hero-shift, 0px)) / cover;
+  isolation: isolate;
+  background: var(--bg-deep);
+}
+
+/* Bild als eigene Ebene, damit die Parallaxe nur per transform läuft (kein Neuzeichnen). */
+.page-hero::before,
+.page-hero::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+}
+
+.page-hero::before {
+  --travel: 30vh;
+  background: var(--c-bg, url("https://hiasenhof-thiersee.at/wp-content/uploads/2021/09/header_hiasenhof.jpg")) center / cover;
+  will-change: transform;
+}
+
+.page-hero::after {
+  background: linear-gradient(110deg, rgba(9, 28, 35, 0.74), rgba(10, 25, 31, 0.28) 70%);
+}
+
+.page-hero-inner {
+  text-shadow: 0 1px 18px rgba(6, 18, 22, 0.45);
 }
 
 .page-hero-inner {
@@ -553,12 +577,48 @@ html:active-view-transition .site-nav a.is-active {
   position: absolute;
   inset: 0;
   border-radius: 0 0 48px 48px;
-  background:
-    linear-gradient(110deg, rgba(9, 28, 35, 0.84), rgba(10, 25, 31, 0.44)),
-    var(--c-bg, url("https://hiasenhof-thiersee.at/wp-content/uploads/2021/09/header_hiasenhof.jpg"))
-      center calc(50% + var(--hero-shift, 0px)) / cover;
+  background: var(--bg-deep);
   box-shadow: var(--shadow);
   overflow: hidden;
+}
+
+/* Kopfbild ohne Abdunkelung über die ganze Fläche: Lesbarkeit kommt von der Textbox. */
+.hero-photo {
+  --travel: 35vh;
+  position: absolute;
+  inset: 0;
+  background: var(--c-bg, url("https://hiasenhof-thiersee.at/wp-content/uploads/2021/09/header_hiasenhof.jpg")) center / cover;
+}
+
+.hero-home .hero-backdrop::after {
+  z-index: 1;
+  inset: 0;
+  height: auto;
+  background: linear-gradient(180deg, rgba(9, 28, 35, 0.22), transparent 28%);
+}
+
+/* Freigestellte Gräser vor dem Bild (assets/grass-*.svg, horizontal kachelbar).
+   Tiefe entsteht durch drei Geschwindigkeiten: Bild am langsamsten, hintere
+   Gräser etwas schneller, vordere Gräser fest mit der Seite. */
+.hero-grass {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -1px;
+  height: var(--grass-h);
+  pointer-events: none;
+}
+
+.hero-grass-back {
+  --travel: 9vh;
+  --grass-h: clamp(7rem, 21vh, 13rem);
+  background: url("./assets/grass-back.svg") repeat-x left bottom / auto 100%;
+  opacity: 0.92;
+}
+
+.hero-grass-front {
+  --grass-h: clamp(8rem, 25vh, 15rem);
+  background: url("./assets/grass-front.svg") repeat-x left -120px bottom / auto 100%;
 }
 
 .hero-backdrop::after {
@@ -4344,6 +4404,50 @@ body.is-editor-active .site-editor-panel {
 @media (max-width: 560px) {
   #booking-pitch-options {
     grid-template-columns: 1fr;
+  }
+}
+
+/* ---------- Parallaxe Kopfbereich ----------
+   Bewegt wird nur transform (Compositor, kein Neuzeichnen). Wo der Browser
+   scroll-getriebene Animationen kann, läuft alles ohne JavaScript; sonst setzt
+   script.js --hero-p (0..1). Strecke: erste Bildschirmhöhe Scrollen. */
+@keyframes hero-parallax {
+  to {
+    transform: translate3d(0, var(--travel), 0);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  @supports (animation-timeline: scroll()) {
+    .parallax-layer,
+    .page-hero::before {
+      will-change: transform;
+      animation: hero-parallax linear both;
+      animation-timeline: scroll(root);
+      animation-range: 0 100vh;
+    }
+  }
+
+  .js-parallax .parallax-layer,
+  .js-parallax .page-hero::before {
+    will-change: transform;
+    transform: translate3d(0, calc(var(--hero-p, 0) * var(--travel)), 0);
+  }
+}
+
+@media (max-width: 760px) {
+  .hero-photo,
+  .page-hero::before {
+    --travel: 18vh;
+  }
+
+  .hero-grass-back {
+    --travel: 5vh;
+    --grass-h: clamp(5rem, 14vh, 8rem);
+  }
+
+  .hero-grass-front {
+    --grass-h: clamp(5.5rem, 15vh, 8.5rem);
   }
 }
 
