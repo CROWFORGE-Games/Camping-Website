@@ -1274,6 +1274,136 @@ app.put("/api/admin/pitches", requireAuth, asyncRoute(async (req, res) => {
   res.json({ ok: true, pitches: await loadPitches() });
 }));
 
+// ─── Einzelne Stellplätze (Edit-Modus der Website) ──────────────────────────
+// Anlegen, Ändern, Löschen pro Platz. Löschen und Umnummerieren sind gesperrt,
+// solange eine offene/bestätigte Buchung, ein eingecheckter Gast oder eine
+// laufende/künftige Sperre auf den Platz verweist (sonst hängen diese Einträge
+// in der App ins Leere). Inaktiv schalten geht immer.
+
+const PITCH_POSITION_KEY = (zone) => `${zone}v2`;
+
+const parsePitchNumber = (value) => {
+  const number = Number(value);
+  return Number.isInteger(number) && number >= 1 && number <= 999 ? number : 0;
+};
+
+const parsePitchPosition = (value) => {
+  const toPercent = (raw) => {
+    const number = parseFloat(raw);
+    return Number.isFinite(number) ? `${Math.max(0, Math.min(100, number)).toFixed(2)}%` : "";
+  };
+  const left = toPercent(value && value.left);
+  const top = toPercent(value && value.top);
+  return left && top ? { left, top } : null;
+};
+
+const findPitchReferences = async (zone, number) => {
+  const key = `${normalizePitchZone(zone)}:${Number(number)}`;
+  const today = todayInVienna();
+  const [inquiries, guests, blocks] = await Promise.all([repo.listInquiries(), repo.listGuests(), repo.listBlocks()]);
+  const refs = [];
+  inquiries
+    .filter((entry) => entry.type === "booking" && ["new", "confirmed"].includes(entry.status || "new"))
+    .filter((entry) => !entry.departure || entry.departure >= today)
+    .forEach((entry) => {
+      const preferred = parsePreferredPitch(entry.preferredPitch);
+      const zoneKey = normalizePitchZone(entry.preferredPitchZone || preferred.label);
+      const pitchNumber = Number(entry.preferredPitchNumber || preferred.number || 0);
+      if (`${zoneKey}:${pitchNumber}` === key) {
+        const label = entry.status === "confirmed" ? "Bestätigte Buchung" : "Offene Anfrage";
+        refs.push(`${label} ${entry.name || ""} (${formatDateOnlyForDisplay(entry.arrival)}–${formatDateOnlyForDisplay(entry.departure)})`.replace("  ", " "));
+      }
+    });
+  guests
+    .filter((guest) => `${normalizePitchZone(guest.stellplatzZone || guest.stellplatz)}:${Number(guest.stellplatznummer || 0)}` === key)
+    .forEach((guest) => refs.push(`Eingecheckter Gast ${guest.name || ""}`.trim()));
+  blocks
+    .filter((block) => `${normalizePitchZone(block.zone)}:${Number(block.number || 0)}` === key)
+    .filter((block) => !block.to || block.to >= today)
+    .forEach((block) => refs.push(`Sperre ${block.note || block.reason || ""} (${formatDateOnlyForDisplay(block.from)}–${formatDateOnlyForDisplay(block.to)})`.replace("  ", " ")));
+  return refs;
+};
+
+// Firestore leer = Website zeigt die Standardplätze. Vor der ersten Einzeländerung
+// werden diese gespeichert, damit nichts verschwindet.
+const ensureStoredPitches = async () => {
+  if ((await repo.listPitches()).length === 0) {
+    await repo.replacePitches(defaultPitches());
+  }
+};
+
+const pitchesResponse = async (res, extra = {}) => res.json({ ok: true, ...extra, pitches: await loadPitches() });
+
+app.get("/api/admin/pitches", requireAuth, asyncRoute(async (_req, res) => pitchesResponse(res)));
+
+app.post("/api/admin/pitches", requireAuth, asyncRoute(async (req, res) => {
+  const body = req.body || {};
+  const zone = normalizePitchZone(body.zone);
+  const number = parsePitchNumber(body.number);
+  if (!zone || !zoneLabelForZone(zone)) return res.status(400).json({ error: "Unbekannte Zone." });
+  if (!number) return res.status(400).json({ error: "Nummer muss zwischen 1 und 999 liegen." });
+  await ensureStoredPitches();
+  const id = `${zone}-${number}`;
+  if ((await loadPitches()).some((pitch) => pitch.id === id)) {
+    return res.status(409).json({ error: `${zoneLabelForZone(zone)} ${number} gibt es schon.` });
+  }
+  await repo.savePitch({ id, zone, zoneLabel: zoneLabelForZone(zone), number, status: "free", active: body.active !== false });
+  const position = parsePitchPosition(body.position);
+  if (position) {
+    await repo.updateContent({ pitchPositions: { [PITCH_POSITION_KEY(zone)]: { [number]: position } } }, "de", req.user?.email);
+  }
+  return pitchesResponse(res, { id });
+}));
+
+app.patch("/api/admin/pitches/:id", requireAuth, asyncRoute(async (req, res) => {
+  const body = req.body || {};
+  await ensureStoredPitches();
+  const current = (await repo.listPitches()).find((pitch) => pitch.id === req.params.id);
+  if (!current) return res.status(404).json({ error: "Stellplatz nicht gefunden." });
+  const zone = normalizePitchZone(current.zone || current.zoneLabel);
+  const oldNumber = Number(current.number || 0);
+  const number = body.number === undefined ? oldNumber : parsePitchNumber(body.number);
+  if (!number) return res.status(400).json({ error: "Nummer muss zwischen 1 und 999 liegen." });
+  const status = ["free", "reserved", "occupied"].includes(body.status) ? body.status : parsePitchStatus(current.status);
+  const active = body.active === undefined ? current.active !== false : Boolean(body.active);
+  const next = { ...current, id: `${zone}-${number}`, zone, zoneLabel: current.zoneLabel || zoneLabelForZone(zone), number, status, active };
+  delete next.updatedAt;
+
+  if (number !== oldNumber) {
+    if ((await repo.listPitches()).some((pitch) => pitch.id === next.id)) {
+      return res.status(409).json({ error: `${zoneLabelForZone(zone)} ${number} gibt es schon.` });
+    }
+    const refs = await findPitchReferences(zone, oldNumber);
+    if (refs.length) {
+      return res.status(409).json({ error: `Umnummerieren nicht möglich, der Platz wird noch verwendet: ${refs.join(" · ")}`, references: refs });
+    }
+    await repo.savePitch(next);
+    await repo.deletePitch(current.id);
+    const position = parsePitchPosition(body.position);
+    await repo.updateContent({
+      pitchPositions: { [PITCH_POSITION_KEY(zone)]: { [oldNumber]: null, ...(position ? { [number]: position } : {}) } },
+    }, "de", req.user?.email);
+  } else {
+    await repo.savePitch(next);
+  }
+  return pitchesResponse(res, { id: next.id });
+}));
+
+app.delete("/api/admin/pitches/:id", requireAuth, asyncRoute(async (req, res) => {
+  await ensureStoredPitches();
+  const current = (await repo.listPitches()).find((pitch) => pitch.id === req.params.id);
+  if (!current) return res.status(404).json({ error: "Stellplatz nicht gefunden." });
+  const zone = normalizePitchZone(current.zone || current.zoneLabel);
+  const number = Number(current.number || 0);
+  const refs = await findPitchReferences(zone, number);
+  if (refs.length) {
+    return res.status(409).json({ error: `Löschen nicht möglich, der Platz wird noch verwendet: ${refs.join(" · ")}. Du kannst ihn stattdessen inaktiv schalten.`, references: refs });
+  }
+  await repo.deletePitch(current.id);
+  await repo.updateContent({ pitchPositions: { [PITCH_POSITION_KEY(zone)]: { [number]: null } } }, "de", req.user?.email);
+  return pitchesResponse(res);
+}));
+
 // ─── Website-Inhalte ─────────────────────────────────────────────────────────
 
 app.get("/api/admin/content", requireAuth, asyncRoute(async (_req, res) => {
