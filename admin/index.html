@@ -39,7 +39,7 @@
           <nav class="menu">
             <button class="menu-button is-active" data-section="overview">Übersicht</button>
             <a class="menu-button menu-link" href="https://camping-app-bl6rxddhbq-ew.a.run.app/" target="_blank" rel="noopener">Anfragen &amp; Gäste ↗</a>
-            <a class="menu-button menu-link" href="https://camping-app-bl6rxddhbq-ew.a.run.app/" target="_blank" rel="noopener">Preise ↗</a>
+            <button class="menu-button" data-section="prices">Preise</button>
             <button class="menu-button" data-section="pitches">Stellplätze</button>
             <button class="menu-button" data-section="pages">Website-Inhalte</button>
             <button class="menu-button" data-section="settings">Einstellungen</button>
@@ -61,7 +61,7 @@
               </div>
             </div>
             <div class="stats-grid" id="stats-grid"></div>
-            <p class="app-hint">Anfragen, Buchungen, Gäste und Preise werden in der <a href="https://camping-app-bl6rxddhbq-ew.a.run.app/" target="_blank" rel="noopener">Camping-App</a> bearbeitet.</p>
+            <p class="app-hint">Anfragen, Buchungen und Gäste werden in der <a href="https://camping-app-bl6rxddhbq-ew.a.run.app/" target="_blank" rel="noopener">Camping-App</a> bearbeitet.</p>
           </section>
 
           <section class="panel section-view hidden" id="section-bookings">
@@ -73,6 +73,16 @@
             </div>
             <div class="booking-filters" id="booking-filters"></div>
             <div class="booking-list" id="bookings-body"></div>
+          </section>
+
+          <section class="panel section-view hidden" id="section-prices">
+            <div class="panel-head">
+              <div>
+                <p class="eyebrow">Gleich wie in der App</p>
+                <h1>Preise &amp; Regeln</h1>
+              </div>
+            </div>
+            <div id="admin-price-editor"><p class="status">Lade Preise …</p></div>
           </section>
 
           <section class="panel section-view hidden" id="section-pitches">
@@ -189,6 +199,8 @@
       </section>
     </div>
 
+    <script src="/pricing.js" defer></script>
+    <script src="/price-editor.js" defer></script>
     <script src="/admin/app.js" defer></script>
   </body>
 </html>

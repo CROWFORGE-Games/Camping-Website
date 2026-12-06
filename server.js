@@ -1246,7 +1246,32 @@ app.put("/api/admin/settings", requireAuth, asyncRoute(async (req, res) => {
 
 // Diese Preise nutzt der Preisrechner (Website + App) fest – sie dürfen
 // umbenannt und geändert, aber nicht gelöscht werden.
-// Preise werden in der Camping-App bearbeitet (PUT /api/app/prices), hier nur gelesen.
+// Preise bearbeiten – derselbe Editor (price-editor.js) und dieselbe Prüfung wie in der App (PUT /api/app/prices).
+app.get("/api/admin/prices", requireAuth, asyncRoute(async (_req, res) => {
+  const prices = await repo.listPricesFresh();
+  res.json({ prices, version: Pricing.versionOf(prices) });
+}));
+
+app.put("/api/admin/prices", requireAuth, asyncRoute(async (req, res) => {
+  const body = req.body || {};
+  // Gleichzeitiges Bearbeiten (App + Website): nur speichern, wenn die Preise seit dem Laden unverändert sind
+  if (body.version && body.version !== Pricing.versionOf(await repo.listPricesFresh())) {
+    res.status(409).json({ error: "Die Preise wurden inzwischen geändert. Bitte neu laden." });
+    return;
+  }
+  const { prices, errors } = Pricing.sanitizePrices(body.prices);
+  if (errors.length) {
+    res.status(400).json({ error: errors.join(" "), errors });
+    return;
+  }
+  if (!prices.length) {
+    res.status(400).json({ error: "Mindestens eine Preisposition ist nötig." });
+    return;
+  }
+  await repo.replacePrices(prices);
+  const saved = await repo.listPricesFresh();
+  res.json({ ok: true, prices: saved, version: Pricing.versionOf(saved) });
+}));
 
 app.put("/api/admin/pitches", requireAuth, asyncRoute(async (req, res) => {
   const incoming = Array.isArray((req.body || {}).pitches) ? req.body.pitches : [];
@@ -1628,6 +1653,11 @@ PUBLIC_HTML_FILES.forEach((file) => {
 
 app.get("/styles.css", (_req, res) => {
   res.sendFile(path.join(ROOT_DIR, "styles.css"));
+});
+
+app.get("/price-editor.js", (_req, res) => {
+  res.type("application/javascript");
+  res.sendFile(path.join(ROOT_DIR, "lib", "price-editor.js"));
 });
 
 app.get("/pricing.js", (_req, res) => {
