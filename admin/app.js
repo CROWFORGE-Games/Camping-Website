@@ -73,6 +73,37 @@ const setSection = (sectionName) => {
   sections.forEach((section) => {
     section.classList.toggle("hidden", section.id !== `section-${sectionName}`);
   });
+  if (sectionName === "prices") openAdminPriceEditor();
+};
+
+// Preise & Regeln – derselbe Editor wie in der App (price-editor.js)
+let adminPriceEditor = null;
+const openAdminPriceEditor = async () => {
+  const container = document.querySelector("#admin-price-editor");
+  if (!container || !window.PriceEditor) return;
+  try {
+    const data = await api("/api/admin/prices");
+    if (adminPriceEditor) {
+      if (!adminPriceEditor.isDirty()) adminPriceEditor.reset(data.prices, data.version);
+      return;
+    }
+    container.innerHTML = "";
+    const zones = [...new Map((state.bootstrap?.pitches || []).map((p) => [p.zone, p.zoneLabel || p.zone]))];
+    adminPriceEditor = window.PriceEditor.mount(container, {
+      prices: data.prices,
+      version: data.version,
+      zones,
+      save: (prices, version) => api("/api/admin/prices", { method: "PUT", body: JSON.stringify({ prices, version }) }),
+      reload: () => api("/api/admin/prices"),
+      onSaved: (res) => {
+        if (state.bootstrap) state.bootstrap.prices = res.prices;
+        container.insertAdjacentHTML("afterbegin", '<p class="status" data-saved>Preise gespeichert – Website und App sind aktualisiert.</p>');
+        setTimeout(() => container.querySelector("[data-saved]")?.remove(), 4000);
+      },
+    });
+  } catch (error) {
+    container.innerHTML = `<p class="status">Preise konnten nicht geladen werden: ${escHtml(error.message)}</p>`;
+  }
 };
 
 const renderStats = () => {
