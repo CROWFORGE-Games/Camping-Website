@@ -8,6 +8,7 @@ try {
 }
 
 const express = require("express");
+const compression = require("compression");
 const fs = require("fs");
 const path = require("path");
 const crypto = require("crypto");
@@ -15,6 +16,7 @@ const multer = require("multer");
 const webPush = require("web-push");
 
 const repo = require("./lib/repo");
+const mailer = require("./lib/mailer");
 const authService = require("./lib/auth");
 const { bucket, projectId, databaseId } = require("./lib/firebase");
 
@@ -34,9 +36,7 @@ const PORT = Number(process.env.PORT || 3001);
 const ADMIN_EMAIL = String(process.env.ADMIN_EMAIL || "").trim();
 const BOOKING_RECIPIENT_EMAIL = process.env.BOOKING_RECIPIENT_EMAIL || "info@hiasenhof-thiersee.at";
 const BOOKING_PHONE = process.env.BOOKING_PHONE || "+43 664 885 305 24";
-const RESEND_API_KEY = String(process.env.RESEND_API_KEY || "").trim();
-const RESEND_FROM_EMAIL = String(process.env.RESEND_FROM_EMAIL || "").trim();
-const RESEND_FROM_NAME = String(process.env.RESEND_FROM_NAME || "Camping").trim();
+const MAIL_FROM_NAME = String(process.env.MAIL_FROM_NAME || "Hiasen Hof").trim();
 const VAPID_PUBLIC_KEY = process.env.VAPID_PUBLIC_KEY || "";
 const VAPID_PRIVATE_KEY = process.env.VAPID_PRIVATE_KEY || "";
 const TRUST_PROXY = Number(process.env.TRUST_PROXY || 0);
@@ -310,7 +310,7 @@ const loadSettings = async () => {
     siteName: "Hiasen Hof am Thiersee",
     bookingRecipientEmail: BOOKING_RECIPIENT_EMAIL,
     bookingPhone: BOOKING_PHONE,
-    senderName: RESEND_FROM_NAME || "Camping",
+    senderName: MAIL_FROM_NAME,
     cc: "",
   };
   SETTING_KEYS.forEach((key) => {
@@ -481,17 +481,60 @@ const readEditablePage = async (slug, language = "de") => {
   return { ...entry, content: stored || readTemplate(entry.file) };
 };
 
+// Wird auf jede ausgelieferte Seite angewendet – auch auf im Editor gespeicherte
+// Fassungen aus Firestore, die alte <head>-Inhalte mitbringen können.
+const FONT_PRELOADS = [
+  "/assets/fonts/sora-latin-wght-normal.woff2",
+  "/assets/fonts/cormorant-garamond-latin-wght-normal.woff2",
+]
+  .map((href) => `<link rel="preload" href="${href}" as="font" type="font/woff2" crossorigin>`)
+  .join("\n    ");
+const HERO_IMAGE_URL = "https://hiasenhof-thiersee.at/wp-content/uploads/2021/09/header_hiasenhof.jpg";
+
+const languageSwitchHtml = (language) => {
+  const button = (code) =>
+    `<button type="button" class="language-switch-button${language === code ? " is-active" : ""}" data-language="${code}">${code.toUpperCase()}</button>`;
+  return `<div class="language-switch" aria-label="Sprache">${button("de")}${button("en")}</div>`;
+};
+
+const enhancePublicHtml = (html, language) => {
+  let out = String(html || "");
+  // Google Fonts entfernen (Schriften liegen jetzt selbst unter /assets/fonts).
+  out = out.replace(/\s*<link[^>]+(?:fonts\.googleapis\.com|fonts\.gstatic\.com)[^>]*>/gi, "");
+  if (!out.includes('rel="preload" href="/assets/fonts/')) {
+    const headExtras = `${FONT_PRELOADS}\n    <link rel="preconnect" href="https://hiasenhof-thiersee.at">\n    <link rel="preload" href="${HERO_IMAGE_URL}" as="image">`;
+    out = out.replace(/<link rel="stylesheet" href="\.\/styles\.css"\s*\/?>/i, (match) => `${headExtras}\n    ${match}`);
+  }
+  // Sprachumschalter direkt im HTML, damit der Header nach dem Laden nicht springt.
+  if (!out.includes('class="language-switch"')) {
+    out = out.replace(/(<header class="site-header"[\s\S]*?)(<\/header>)/i, (_m, inner, close) => `${inner}  ${languageSwitchHtml(language)}\n      ${close}`);
+  }
+  // Menü: Element für den gleitenden Rahmen + Textkopie für reservierte Fettbreite,
+  // damit schon der erste Frame stimmt (wichtig für den Seitenübergang).
+  out = out.replace(/(<nav class="site-nav"[^>]*>)([\s\S]*?)(<\/nav>)/i, (_m, open, inner, close) => {
+    let body = inner.replace(/<a (?![^>]*data-label)([^>]*)>([^<]*)<\/a>/g, (link, attrs, text) =>
+      /nav-cta/.test(attrs) ? link : `<a ${attrs} data-label="${text.trim().replace(/"/g, "&quot;")}">${text}</a>`,
+    );
+    if (!body.includes("nav-indicator")) {
+      body = `\n          <span class="nav-indicator" aria-hidden="true"></span>${body}`;
+    }
+    return `${open}${body}${close}`;
+  });
+  return out;
+};
+
 const publicPageContent = async (file, language = "de") => {
+  const lang = normalizeLanguage(language);
   const entry = EDITABLE_FILES.find((e) => e.file === file);
   if (entry) {
     try {
-      const stored = await repo.getPage(entry.slug, normalizeLanguage(language));
-      if (stored) return stored;
+      const stored = await repo.getPage(entry.slug, lang);
+      if (stored) return enhancePublicHtml(stored, lang);
     } catch (error) {
       console.error("Seiteninhalt konnte nicht geladen werden, Vorlage wird genutzt.", error);
     }
   }
-  return readTemplate(file);
+  return enhancePublicHtml(readTemplate(file), lang);
 };
 
 // ─── Web Push ────────────────────────────────────────────────────────────────
@@ -537,63 +580,40 @@ const sendPushNotification = async (title, body) => {
   );
 };
 
-// ─── E-Mail via Resend ───────────────────────────────────────────────────────
+// ─── E-Mail per SMTP (lib/mailer.js) ─────────────────────────────────────────
 
-const isResendConfigured = () => Boolean(RESEND_API_KEY && RESEND_FROM_EMAIL);
-
-const sendResendEmail = async ({ subject, text, replyTo, to }) => {
+const sendMailWithSettings = async ({ to, subject, text, replyTo, cc }) => {
   const settings = await loadSettings();
-  const senderName = String(settings.senderName || RESEND_FROM_NAME || "Camping").trim();
-  const recipients = Array.isArray(to)
-    ? to.map((entry) => String(entry || "").trim()).filter(Boolean)
-    : [String(to || settings.bookingRecipientEmail || "").trim()].filter(Boolean);
-
-  if (recipients.length === 0) {
-    throw new Error("Keine Empfänger-E-Mail für Anfragen hinterlegt.");
-  }
-
-  if (!isResendConfigured()) {
-    return false;
-  }
-
-  const payload = {
-    from: `${senderName} <${RESEND_FROM_EMAIL}>`,
-    to: recipients,
+  return mailer.sendMail({
+    to: to || settings.bookingRecipientEmail,
     subject,
     text,
-  };
-
-  if (replyTo) {
-    payload.reply_to = replyTo;
-  }
-
-  const response = await fetch("https://api.resend.com/emails", {
-    method: "POST",
-    headers: {
-      Authorization: `Bearer ${RESEND_API_KEY}`,
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify(payload),
+    replyTo,
+    cc,
+    fromName: settings.senderName,
   });
-
-  const result = await response.json().catch(() => ({}));
-
-  if (!response.ok) {
-    throw new Error(result.message || result.error || "Resend-Versand fehlgeschlagen.");
-  }
-
-  return true;
 };
 
-const sendBookingEmailViaResend = async (booking) => {
-  const pitchList = Array.isArray(booking.pitchTypes) ? booking.pitchTypes.join(", ") : "-";
+const bookingDetailLines = (booking) => {
+  const pitchList = Array.isArray(booking.pitchTypes) && booking.pitchTypes.length ? booking.pitchTypes.join(", ") : "-";
+  return [
+    `Anreise: ${formatDateOnlyForDisplay(booking.arrival)}`,
+    `Abreise: ${formatDateOnlyForDisplay(booking.departure)}`,
+    `Wunschstellplatz: ${booking.preferredPitch || "-"}`,
+    `Platzwahl: ${pitchList}`,
+    `Erwachsene: ${booking.adults}`,
+    `Kinder: ${booking.children}`,
+    `Alter der Kinder: ${booking.childrenAge || "-"}`,
+    `Geschätzter Gesamtpreis: ${booking.estimatedTotal || "-"}`,
+  ];
+};
 
-  return sendResendEmail({
-    subject: `Neue Buchungsanfrage ${formatDateOnlyForDisplay(booking.arrival)} bis ${formatDateOnlyForDisplay(booking.departure)}`,
+// Benachrichtigung an den Campingplatz – „Antworten“ geht direkt an den Gast
+const sendBookingNotification = (booking) =>
+  sendMailWithSettings({
+    subject: `Neue Buchungsanfrage ${formatDateOnlyForDisplay(booking.arrival)} bis ${formatDateOnlyForDisplay(booking.departure)} – ${booking.name}`,
     text: [
       "Neue Buchungsanfrage über die Website",
-      "",
-      "Anfrageart: Buchungsanfrage",
       "",
       `Name: ${booking.name}`,
       `Straße: ${booking.street}`,
@@ -602,30 +622,20 @@ const sendBookingEmailViaResend = async (booking) => {
       `E-Mail: ${booking.email}`,
       `Telefon: ${booking.phone}`,
       "",
-      `Anreise: ${formatDateOnlyForDisplay(booking.arrival)}`,
-      `Abreise: ${formatDateOnlyForDisplay(booking.departure)}`,
-      `Wunschstellplatz: ${booking.preferredPitch || "-"}`,
-      `Platzwahl: ${pitchList}`,
-      `Erwachsene: ${booking.adults}`,
-      `Kinder: ${booking.children}`,
-      `Alter der Kinder: ${booking.childrenAge || "-"}`,
-      `Geschätzter Gesamtpreis: ${booking.estimatedTotal || "-"}`,
+      ...bookingDetailLines(booking),
       "",
       `Zusätzliche Informationen: ${booking.message || "-"}`,
       "",
       `Erstellt: ${formatDateTimeForDisplay(booking.createdAt)}`,
     ].join("\n"),
-    replyTo: booking.email || undefined,
+    replyTo: booking.email,
   });
-};
 
-const sendContactEmailViaResend = async (contactRequest) => {
-  return sendResendEmail({
-    subject: `Neue Kontaktanfrage${contactRequest.subject ? `: ${contactRequest.subject}` : ""}`,
+const sendContactNotification = (contactRequest) =>
+  sendMailWithSettings({
+    subject: `Neue Kontaktanfrage${contactRequest.subject ? `: ${contactRequest.subject}` : ""} – ${contactRequest.name}`,
     text: [
       "Neue Kontaktanfrage über die Website",
-      "",
-      "Anfrageart: Kontaktanfrage",
       "",
       `Name: ${contactRequest.name}`,
       `E-Mail: ${contactRequest.email}`,
@@ -636,11 +646,65 @@ const sendContactEmailViaResend = async (contactRequest) => {
       "",
       `Erstellt: ${formatDateTimeForDisplay(contactRequest.createdAt)}`,
     ].join("\n"),
-    replyTo: contactRequest.email || undefined,
+    replyTo: contactRequest.email,
+  });
+
+// Eingangsbestätigung an den Gast – bewusst ohne vom Gast frei eingegebene Texte,
+// damit das Formular nicht zum Versand beliebiger Inhalte missbraucht werden kann.
+const sendGuestAcknowledgement = async (entry) => {
+  const settings = await loadSettings();
+  const isBooking = entry.type === "booking";
+  const lines = [
+    "Guten Tag,",
+    "",
+    isBooking
+      ? "vielen Dank für Ihre Buchungsanfrage. Wir haben sie erhalten und melden uns so bald wie möglich bei Ihnen. Die Anfrage ist noch keine verbindliche Buchung."
+      : "vielen Dank für Ihre Nachricht. Wir haben sie erhalten und melden uns so bald wie möglich bei Ihnen.",
+    "",
+  ];
+  if (isBooking) {
+    lines.push(
+      `Anreise: ${formatDateOnlyForDisplay(entry.arrival)}`,
+      `Abreise: ${formatDateOnlyForDisplay(entry.departure)}`,
+      `Personen: ${entry.adults} Erwachsene, ${entry.children} Kinder`,
+      "",
+    );
+  }
+  lines.push(
+    "Bei Fragen antworten Sie einfach auf diese E-Mail" + (settings.bookingPhone ? ` oder rufen Sie uns an: ${settings.bookingPhone}` : "") + ".",
+    "",
+    "Freundliche Grüße",
+    settings.siteName,
+    "",
+    "Sie erhalten diese Nachricht, weil diese Adresse auf unserer Website angegeben wurde. Falls Sie keine Anfrage gestellt haben, können Sie diese E-Mail ignorieren.",
+  );
+  return mailer.sendMail({
+    to: entry.email,
+    subject: isBooking ? `Ihre Buchungsanfrage bei ${settings.siteName}` : `Ihre Nachricht an ${settings.siteName}`,
+    text: lines.join("\n"),
+    replyTo: settings.bookingRecipientEmail,
+    fromName: settings.senderName,
   });
 };
 
-const sendInquiryReplyViaResend = async (entry, replyMessage) => {
+// Beide Mails parallel versenden, Ergebnis an der Anfrage speichern (App zeigt es an)
+const notifyNewInquiry = async (entry) => {
+  const notify = entry.type === "booking" ? sendBookingNotification : sendContactNotification;
+  const [notifyStatus, guestStatus] = await Promise.all([
+    mailer.mailStatus(() => notify(entry)),
+    mailer.mailStatus(() => sendGuestAcknowledgement(entry)),
+  ]);
+  if (notifyStatus.status === "failed") console.error("Benachrichtigungs-Mail fehlgeschlagen:", notifyStatus.error);
+  if (guestStatus.status === "failed") console.error("Eingangsbestätigung fehlgeschlagen:", guestStatus.error);
+  try {
+    await repo.updateInquiry(entry.id, { mail: { notify: notifyStatus, guest: guestStatus } });
+  } catch (error) {
+    console.error("Mail-Status konnte nicht gespeichert werden.", error);
+  }
+};
+
+const sendInquiryReply = async (entry, replyMessage) => {
+  const settings = await loadSettings();
   const inquiryType = entry.type === "booking" ? "Buchungsanfrage" : "Kontaktanfrage";
   const summaryLines =
     entry.type === "booking"
@@ -651,9 +715,9 @@ const sendInquiryReplyViaResend = async (entry, replyMessage) => {
         ]
       : [`Betreff: ${entry.subject || "-"}`];
 
-  const sent = await sendResendEmail({
+  const sent = await mailer.sendMail({
     to: entry.email,
-    subject: `Antwort auf Ihre ${inquiryType.toLowerCase()}`,
+    subject: `Antwort auf Ihre ${inquiryType}`,
     text: [
       `Guten Tag ${entry.name || ""}`.trim(),
       "",
@@ -663,6 +727,9 @@ const sendInquiryReplyViaResend = async (entry, replyMessage) => {
       `${inquiryType} vom ${formatDateTimeForDisplay(entry.createdAt)}`,
       ...summaryLines,
     ].join("\n"),
+    replyTo: settings.bookingRecipientEmail,
+    cc: settings.cc,
+    fromName: settings.senderName,
   });
 
   if (!sent) {
@@ -804,12 +871,14 @@ if (TRUST_PROXY > 0) {
   app.set("trust proxy", TRUST_PROXY);
 }
 
+app.use(compression());
 app.use(express.json({ limit: "5mb" }));
 app.use(express.urlencoded({ extended: true }));
 
 app.get("/health", (_req, res) => res.json({ ok: true }));
 
-app.use("/assets", express.static(path.join(ROOT_DIR, "assets")));
+app.use("/assets/fonts", express.static(path.join(ROOT_DIR, "assets", "fonts"), { maxAge: "365d", immutable: true }));
+app.use("/assets", express.static(path.join(ROOT_DIR, "assets"), { maxAge: "7d" }));
 app.use("/admin", express.static(ADMIN_DIR));
 
 app.get("/uploads/:file", asyncRoute(async (req, res) => {
@@ -838,7 +907,6 @@ app.get("/uploads/:file", asyncRoute(async (req, res) => {
     .pipe(res);
 }));
 
-const isValidEmail = (value) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(value || "").trim());
 const todayInVienna = () => new Date().toLocaleDateString("sv-SE", { timeZone: DISPLAY_TIME_ZONE });
 const MAX_STAY_NIGHTS = 120;
 
@@ -872,8 +940,17 @@ app.get("/api/public/bootstrap", asyncRoute(async (req, res) => {
   });
 }));
 
+// Honeypot: unsichtbares Feld „website“ – Menschen lassen es leer, Bots füllen es.
+// Bots bekommen „ok“, es wird aber nichts gespeichert oder versendet.
+const isHoneypotTriggered = (body) => String((body || {}).website || "").trim() !== "";
+const isValidEmail = (value) => /^[^\s@<>,;]+@[^\s@<>,;]+\.[^\s@<>,;]{2,}$/.test(String(value || "")) && String(value).length <= 254;
+
 app.post("/api/public/bookings", rateLimit(10), asyncRoute(async (req, res) => {
   const body = req.body || {};
+  if (isHoneypotTriggered(body)) {
+    res.json({ ok: true, bookingId: crypto.randomUUID() });
+    return;
+  }
   const preferredPitch = String(body.preferredPitch || "").trim();
   const parsedPitch = parsePreferredPitch(preferredPitch);
   const booking = {
@@ -945,17 +1022,17 @@ app.post("/api/public/bookings", rateLimit(10), asyncRoute(async (req, res) => {
     console.error("Push-Benachrichtigung konnte nicht gesendet werden.", error);
   }
 
-  try {
-    await sendBookingEmailViaResend(booking);
-  } catch (error) {
-    console.error("Resend-Versand für Buchungsanfrage fehlgeschlagen.", error);
-  }
+  await notifyNewInquiry(booking);
 
   res.json({ ok: true, bookingId: booking.id });
 }));
 
 app.post("/api/public/contact", rateLimit(10), asyncRoute(async (req, res) => {
   const body = req.body || {};
+  if (isHoneypotTriggered(body)) {
+    res.json({ ok: true, contactRequestId: crypto.randomUUID() });
+    return;
+  }
   const contactRequest = {
     id: crypto.randomUUID(),
     type: "contact",
@@ -991,11 +1068,7 @@ app.post("/api/public/contact", rateLimit(10), asyncRoute(async (req, res) => {
     console.error("Push-Benachrichtigung für Kontaktanfrage konnte nicht gesendet werden.", error);
   }
 
-  try {
-    await sendContactEmailViaResend(contactRequest);
-  } catch (error) {
-    console.error("Resend-Versand für Kontaktanfrage fehlgeschlagen.", error);
-  }
+  await notifyNewInquiry(contactRequest);
 
   res.json({ ok: true, contactRequestId: contactRequest.id });
 }));
@@ -1241,7 +1314,7 @@ app.post("/api/admin/inquiries/:type/:id/reply", requireAuth, asyncRoute(async (
   }
 
   try {
-    await sendInquiryReplyViaResend(source, message);
+    await sendInquiryReply(source, message);
   } catch (error) {
     res.status(500).json({ error: error.message || "Antwort konnte nicht versendet werden." });
     return;
@@ -1306,7 +1379,7 @@ app.post("/api/admin/inquiries/booking/:id/confirm", requireAuth, asyncRoute(asy
 
   // Kritisch: E-Mail muss erfolgreich versendet werden
   try {
-    await sendInquiryReplyViaResend(source, message);
+    await sendInquiryReply(source, message);
   } catch (error) {
     res.status(500).json({ error: error.message || "Buchungsbestätigung konnte nicht versendet werden." });
     return;

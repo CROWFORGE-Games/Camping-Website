@@ -49,7 +49,7 @@
         </section>
 
         <section class="section booking booking-stack">
-          <section class="booking-plan-card booking-plan-card-wide" aria-labelledby="booking-plan-title">
+          <section class="booking-plan-card booking-plan-card-wide zone-plan-card" aria-labelledby="booking-plan-title">
             <div class="booking-plan-header">
               <div>
                 <p class="eyebrow">Wunschplatz</p>
@@ -67,58 +67,113 @@
               </div>
             </div>
 
-            <div class="availability-map-scroll">
-              <div class="availability-layout availability-layout-wide" aria-label="Lageplan mit Stellplatzstatus">
-                <div class="availability-marker availability-marker-service">WC / Duschen</div>
-                <div class="availability-marker availability-marker-hof">Hiasen-Hof</div>
+            <div class="zone-plan">
+              <div class="zone-map" data-zone-map data-readonly="false" aria-label="Visueller Lageplan des Campingplatzes">
+                <div class="zone-map-world">
+                <img class="zone-map-photo" src="./assets/image.png" alt="Luftbild des Hiasen Hofs am Thiersee" />
+                <svg class="zone-map-svg" viewBox="0 0 1028 552" preserveAspectRatio="none" aria-hidden="true">
+                  <defs>
+                    <mask id="zone-map-mask">
+                      <rect width="1028" height="552" fill="white" />
+                      <polygon fill="black" points="513,79 581,77 592,120 560,136 556,178 518,180 511,130" />
+                      <polygon fill="black" points="230,281 276,281 278,295 270,359 256,405 258,423 226,423 214,375 220,325" />
+                      <polygon fill="black" points="183,95 223,92 242,121 249,158 242,228 202,231 188,199 170,158 173,121" />
+                      <polygon fill="black" points="698,350 905,352 916,400 920,475 870,480 840,458 700,458 688,400" />
+                    </mask>
+                  </defs>
+                  <rect class="zone-map-dim" width="1028" height="552" mask="url(#zone-map-mask)" />
+                  <polygon class="zone-shape" data-zone="wiese1" data-zone-detail-trigger="wiese1" data-zone-readonly="false" points="513,79 581,77 592,120 560,136 556,178 518,180 511,130" />
+                  <polygon class="zone-shape" data-zone="wiese2" data-zone-detail-trigger="wiese2" data-zone-readonly="false" points="230,281 276,281 278,295 270,359 256,405 258,423 226,423 214,375 220,325" />
+                  <polygon class="zone-shape" data-zone="wiese3" data-zone-detail-trigger="wiese3" data-zone-readonly="false" points="183,95 223,92 242,121 249,158 242,228 202,231 188,199 170,158 173,121" />
+                  <polygon class="zone-shape zone-shape-see" data-zone="see" data-zone-detail-trigger="see" data-zone-readonly="false" points="698,350 905,352 916,400 920,475 870,480 840,458 700,458 688,400" />
+                </svg>
 
-                <section class="availability-zone availability-zone-wiese3">
-                  <button type="button" class="availability-zone-trigger" data-zone-detail-trigger="wiese3" data-zone-readonly="false">
-                    <div class="zone-header">
-                      <h3>Wiese 3</h3>
-                      <p>Plätze 12 bis 18</p>
-                    </div>
-                    <span class="availability-zone-count is-loading">Suche freie Plätze</span>
-                    <span class="availability-zone-action">Detailansicht öffnen</span>
+                <button type="button" class="zone-pin" data-zone="wiese3" data-zone-detail-trigger="wiese3" data-zone-readonly="false" style="left: 20.2%; top: 12.6%;">
+                  <strong>Wiese 3</strong>
+                  <span class="availability-zone-count is-loading" data-zone-count="wiese3">Suche freie Plätze</span>
+                </button>
+                <button type="button" class="zone-pin" data-zone="wiese1" data-zone-detail-trigger="wiese1" data-zone-readonly="false" style="left: 53.6%; top: 9.6%;">
+                  <strong>Wiese 1</strong>
+                  <span class="availability-zone-count is-loading" data-zone-count="wiese1">Suche freie Plätze</span>
+                </button>
+                <button type="button" class="zone-pin" data-zone="wiese2" data-zone-detail-trigger="wiese2" data-zone-readonly="false" style="left: 12.8%; top: 64%;">
+                  <strong>Wiese 2</strong>
+                  <span class="availability-zone-count is-loading" data-zone-count="wiese2">Suche freie Plätze</span>
+                </button>
+                <button type="button" class="zone-pin zone-pin-see" data-zone="see" data-zone-detail-trigger="see" data-zone-readonly="false" style="left: 78.3%; top: 59.2%;">
+                  <strong>Seepl&auml;tze</strong>
+                  <span class="availability-zone-count is-loading" data-zone-count="see">Suche freie Plätze</span>
+                </button>
+
+                <span class="zone-landmark" style="left: 54.8%; top: 50.5%;">Hiasen-Hof</span>
+                <span class="zone-landmark" style="left: 42%; top: 48%;">WC / Duschen</span>
+                <span class="zone-map-lake">Thiersee</span>
+                </div>
+
+                <div class="zone-map-toolbar" hidden>
+                  <button type="button" class="zone-map-back" data-zone-back>
+                    <span aria-hidden="true">&larr;</span> Zur&uuml;ck zur &Uuml;bersicht
                   </button>
-                </section>
+                  <div class="zone-map-toolbar-info">
+                    <strong data-zone-toolbar-title>Zone</strong>
+                    <span class="availability-zone-count" data-zone-toolbar-count></span>
+                  </div>
+                  <button type="button" class="zone-map-any" data-zone-any hidden>Beliebiger Platz hier</button>
+                </div>
+                <p class="zone-map-hint">Zone antippen zum Hineinzoomen</p>
+              </div>
 
-                <section class="availability-zone availability-zone-wiese1">
+              <div class="zone-list" role="list" aria-label="Zonen">
+                <section class="availability-zone availability-zone-wiese1 zone-card" data-zone="wiese1" role="listitem">
                   <button type="button" class="availability-zone-trigger" data-zone-detail-trigger="wiese1" data-zone-readonly="false">
-                    <div class="zone-header">
+                    <span class="zone-card-swatch" aria-hidden="true"></span>
+                    <span class="zone-header">
                       <h3>Wiese 1</h3>
-                      <p>Plätze 1 bis 12</p>
-                    </div>
+                      <p>Pl&auml;tze 1 bis 12</p>
+                    </span>
                     <span class="availability-zone-count is-loading">Suche freie Plätze</span>
-                    <span class="availability-zone-action">Detailansicht öffnen</span>
+                    <span class="zone-card-arrow" aria-hidden="true">&rarr;</span>
                   </button>
                 </section>
 
-                <section class="availability-zone availability-zone-wiese2">
+                <section class="availability-zone availability-zone-wiese2 zone-card" data-zone="wiese2" role="listitem">
                   <button type="button" class="availability-zone-trigger" data-zone-detail-trigger="wiese2" data-zone-readonly="false">
-                    <div class="zone-header">
+                    <span class="zone-card-swatch" aria-hidden="true"></span>
+                    <span class="zone-header">
                       <h3>Wiese 2</h3>
-                      <p>Plätze 1 bis 11</p>
-                    </div>
+                      <p>Pl&auml;tze 1 bis 11</p>
+                    </span>
                     <span class="availability-zone-count is-loading">Suche freie Plätze</span>
-                    <span class="availability-zone-action">Detailansicht öffnen</span>
+                    <span class="zone-card-arrow" aria-hidden="true">&rarr;</span>
                   </button>
                 </section>
 
-                <section class="availability-zone availability-zone-see">
+                <section class="availability-zone availability-zone-wiese3 zone-card" data-zone="wiese3" role="listitem">
+                  <button type="button" class="availability-zone-trigger" data-zone-detail-trigger="wiese3" data-zone-readonly="false">
+                    <span class="zone-card-swatch" aria-hidden="true"></span>
+                    <span class="zone-header">
+                      <h3>Wiese 3</h3>
+                      <p>Pl&auml;tze 12 bis 18</p>
+                    </span>
+                    <span class="availability-zone-count is-loading">Suche freie Plätze</span>
+                    <span class="zone-card-arrow" aria-hidden="true">&rarr;</span>
+                  </button>
+                </section>
+
+                <section class="availability-zone availability-zone-see zone-card zone-card-see" data-zone="see" role="listitem">
                   <button type="button" class="availability-zone-trigger" data-zone-detail-trigger="see" data-zone-readonly="false">
-                    <div class="zone-header">
-                      <h3>Seeplätze</h3>
-                      <p>Plätze 1 bis 26</p>
-                    </div>
+                    <span class="zone-card-swatch" aria-hidden="true"></span>
+                    <span class="zone-header">
+                      <h3>Seepl&auml;tze</h3>
+                      <p>Pl&auml;tze 1 bis 26</p>
+                    </span>
                     <span class="availability-zone-count is-loading">Suche freie Plätze</span>
-                    <span class="availability-zone-action">Detailansicht öffnen</span>
+                    <span class="zone-card-arrow" aria-hidden="true">&rarr;</span>
                   </button>
                 </section>
-
-                <div class="availability-water">Thiersee</div>
               </div>
             </div>
+
 
             <section class="availability-calendar-card" aria-labelledby="availability-calendar-title">
               <div class="availability-calendar-header">

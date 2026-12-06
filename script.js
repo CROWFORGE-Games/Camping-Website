@@ -4,6 +4,20 @@ const bookingForm = document.querySelector("#booking-form");
 const formStatus = document.querySelector("#form-status");
 const contactForm = document.querySelector("#contact-form");
 const contactFormStatus = document.querySelector("#contact-form-status");
+
+// Honeypot gegen Spam-Bots: unsichtbares Feld, das Menschen nicht ausfüllen.
+// Per JS eingefügt, weil im Editor gespeicherte Seiten die HTML-Templates ersetzen.
+[bookingForm, contactForm].forEach((form) => {
+  if (!form || form.querySelector('input[name="website"]')) return;
+  const trap = document.createElement("input");
+  trap.type = "text";
+  trap.name = "website";
+  trap.tabIndex = -1;
+  trap.autocomplete = "off";
+  trap.setAttribute("aria-hidden", "true");
+  trap.style.cssText = "position:absolute;left:-10000px;width:1px;height:1px;opacity:0";
+  form.prepend(trap);
+});
 const year = document.querySelector("#year");
 const pitchSelectionStatus = document.querySelector("#pitch-selection-status");
 const preferredPitchInput = document.querySelector("#preferred-pitch");
@@ -108,6 +122,8 @@ let selectedBookingPitch = null;
 let activeDetailZone = null;
 let activeDetailReadonly = false;
 let liveRefreshTimer = null;
+const LIVE_REFRESH_INTERVAL_MS = 15000;
+let lastRenderedBootstrapSignature = "";
 let availabilityIsLoading = false;
 
 const formatCurrency = (value) => currencyFormatter.format(value);
@@ -179,10 +195,14 @@ const setAvailabilityLoading = (isLoading) => {
   availabilityIsLoading = Boolean(isLoading);
 
   document.querySelectorAll(".availability-zone-count").forEach((label) => {
-    label.classList.remove("is-good", "is-low", "is-full");
-    label.classList.toggle("is-loading", availabilityIsLoading);
     if (availabilityIsLoading) {
+      // Farbstatus nur beim Laden entfernen – sonst verliert die Anzeige
+      // nach jedem Rendern ihre Farbe (grün/gelb/rot).
+      label.classList.remove("is-good", "is-low", "is-full");
+      label.classList.add("is-loading");
       label.textContent = t("Suche freie Plätze", "Searching free pitches");
+    } else if (label.classList.contains("is-loading") && /is-(good|low|full)/.test(label.className)) {
+      label.classList.remove("is-loading");
     }
   });
 
@@ -377,6 +397,9 @@ const TEXT_TRANSLATIONS = {
   "Reisezeitraum": "Travel period",
   "Detailansicht": "Detail view",
   "Detailansicht öffnen": "Open detail view",
+  "Zonenwahl": "Choose a zone",
+  "Stellplätze und Bereiche": "Pitches and areas",
+  "Zone auf der Karte oder in der Liste wählen, um alle Stellplätze im Detail zu sehen.": "Pick a zone on the map or in the list to see all its pitches in detail.",
   "Schließen": "Close",
   // Aktivitäten-Seite / index Übersichtskarten
   "Aktivitäten": "Activities",
@@ -400,6 +423,10 @@ const ATTRIBUTE_TRANSLATIONS = {
   "Wiese 2 Detailansicht": "Wiese 2 detailed view",
   "Wiese 3 Detailansicht": "Wiese 3 detailed view",
   "Seeplätze Detailansicht": "Lake pitches detailed view",
+  "Luftbild des Hiasen Hofs am Thiersee": "Aerial view of Hiasen Hof at Lake Thiersee",
+  "Zonen": "Zones",
+  "Zurück zur Übersicht": "Back to overview",
+  "Zone antippen zum Hineinzoomen": "Tap a zone to zoom in",
   "Suche freie Plätze": "Searching free pitches",
   // Karte / Accessibility
   "Karte Hiasen Hof": "Map Hiasen Hof",
@@ -862,6 +889,26 @@ const renderBookingPitchOptions = () => {
     .join("");
 };
 
+const getZoneAvailability = (pitches) => {
+  const freeCount = pitches.filter((pitch) => pitch.status === "free").length;
+  let state = "is-good";
+  if (freeCount === 0) {
+    state = "is-full";
+  } else if (freeCount / pitches.length <= 0.4) {
+    state = "is-low";
+  }
+  const text =
+    freeCount === 0
+      ? t("Keine freien Plätze", "No free pitches")
+      : `${t("Noch", "Still")} ${freeCount} ${t("freie", "free")} ${freeCount === 1 ? t("Platz", "pitch") : t("Plätze", "pitches")}`;
+  return { freeCount, state, text };
+};
+
+const formatZoneRange = (pitches) =>
+  pitches.length > 0
+    ? `${t("Plätze", "Pitches")} ${pitches[0].number} ${t("bis", "to")} ${pitches[pitches.length - 1].number}`
+    : t("Keine aktiven Plätze", "No active pitches");
+
 const renderSitePlan = () => {
   const groups = groupedPitches();
   const zoneSelectors = [
@@ -872,48 +919,53 @@ const renderSitePlan = () => {
   ];
 
   zoneSelectors.forEach(({ zone, selector }) => {
-    const section = document.querySelector(selector);
-
-    if (!section) {
-      return;
-    }
-
+    const sections = Array.from(document.querySelectorAll(selector));
     const pitches = groups.get(zone) || [];
-    const info = section.querySelector(".zone-header p");
-    const grid = section.querySelector(".pitch-grid");
-    const freeCountLabel = section.querySelector(".availability-zone-count");
-    const freeCount = pitches.filter((pitch) => pitch.status === "free").length;
+    const countLabels = [
+      ...sections.map((section) => section.querySelector(".availability-zone-count")),
+      ...document.querySelectorAll(`[data-zone-count="${zone}"]`),
+    ].filter(Boolean);
 
-    if (info) {
-      info.textContent =
-        pitches.length > 0
-          ? `${t("Plätze", "Pitches")} ${pitches[0].number} ${t("bis", "to")} ${pitches[pitches.length - 1].number}`
-          : t("Keine aktiven Plätze", "No active pitches");
-    }
+    sections.forEach((section) => {
+      const info = section.querySelector(".zone-header p");
+      const grid = section.querySelector(".pitch-grid");
 
-    if (freeCountLabel) {
+      if (info) {
+        info.textContent = formatZoneRange(pitches);
+      }
+
+      if (grid) {
+        grid.innerHTML = pitches.map((pitch) => `<li>${pitch.number}</li>`).join("");
+      }
+    });
+
+    countLabels.forEach((freeCountLabel) => {
       freeCountLabel.classList.remove("is-good", "is-low", "is-full", "is-loading");
       if (pitches.length === 0) {
         freeCountLabel.classList.add("is-loading");
         freeCountLabel.textContent = t("Suche freie Plätze", "Searching free pitches");
-      } else {
-        if (freeCount === 0) {
-          freeCountLabel.classList.add("is-full");
-        } else if (freeCount / pitches.length <= 0.4) {
-          freeCountLabel.classList.add("is-low");
-        } else {
-          freeCountLabel.classList.add("is-good");
-        }
-        freeCountLabel.textContent =
-          freeCount === 0
-            ? t("Keine freien Plätze", "No free pitches")
-            : `${t("Noch", "Still")} ${freeCount} ${t("freie", "free")} ${freeCount === 1 ? t("Platz", "pitch") : t("Plätze", "pitches")}`;
+        return;
       }
-    }
+      const { state, text } = getZoneAvailability(pitches);
+      freeCountLabel.classList.add(state);
+      freeCountLabel.textContent = text;
+    });
+  });
+};
 
-    if (grid) {
-      grid.innerHTML = pitches.map((pitch) => `<li>${pitch.number}</li>`).join("");
-    }
+const bindZoneHighlight = () => {
+  document.querySelectorAll(".zone-plan").forEach((plan) => {
+    const setActive = (zone) => {
+      plan.querySelectorAll("[data-zone]").forEach((node) => {
+        node.classList.toggle("is-active", Boolean(zone) && node.dataset.zone === zone);
+      });
+    };
+    plan.querySelectorAll("[data-zone]").forEach((node) => {
+      node.addEventListener("pointerenter", () => setActive(node.dataset.zone));
+      node.addEventListener("pointerleave", () => setActive(null));
+      node.addEventListener("focusin", () => setActive(node.dataset.zone));
+      node.addEventListener("focusout", () => setActive(null));
+    });
   });
 };
 
@@ -955,10 +1007,28 @@ const createPitchButton = (pitch, isReadonly) => {
       }
       setSelectedPitch(button);
       closePitchDetail();
+      if (selectedBookingPitch === button) {
+        scrollToBookingForm();
+      }
     });
   }
 
   return button;
+};
+
+const scrollToBookingForm = () => {
+  const form = document.querySelector("#booking-form");
+  if (!form) {
+    return;
+  }
+  window.setTimeout(() => scrollBelowHeader(form), 260);
+};
+
+const scrollBelowHeader = (element) => {
+  const header = document.querySelector(".site-header");
+  const headerBottom = header ? Math.max(0, header.getBoundingClientRect().bottom) : 0;
+  const top = window.scrollY + element.getBoundingClientRect().top - headerBottom - 12;
+  window.scrollTo({ top: Math.max(0, top), behavior: "smooth" });
 };
 
 const ensureSelectedPitchStillAvailable = () => {
@@ -1053,6 +1123,267 @@ const selectAnyPitchInZone = (zone) => {
   pitchSelectionStatus.textContent = `Ausgewählt: ${preferredPitchInput.value}`;
   updateBookingEstimate();
   closePitchDetail();
+  scrollToBookingForm();
+};
+
+// ─── Zoom-Lageplan ──────────────────────────────────────────────────────────
+// Lage der Detailbilder auf dem Luftbild (assets/image.png, 1028 x 552 px),
+// per Bildabgleich der Zone*.png ermittelt.
+const ZONE_MAP_SIZE = { width: 1028, height: 552 };
+const ZONE_MAP_BOXES = {
+  wiese1: { x: 481, y: 69, w: 128, h: 128 },
+  wiese2: { x: 190, y: 235, w: 102, h: 205 },
+  wiese3: { x: 167, y: 68, w: 82, h: 164 },
+  see: { x: 666, y: 350, w: 266, h: 133 },
+};
+
+const getPitchLayout = (zone, pitches) => {
+  reconcilePitchTemplateWithPitches(zone, pitches);
+  const template = getPitchTemplate(zone);
+  const points = template ? Array.from(template.content.querySelectorAll("[data-pitch-number]")) : [];
+  if (points.length > 0) {
+    return points.map((point) => ({
+      number: String(point.dataset.pitchNumber || "").trim(),
+      left: point.style.left,
+      top: point.style.top,
+    }));
+  }
+  return getFallbackLayout(zone).map((layout) => ({ ...layout, number: String(layout.number) }));
+};
+
+const getZoneMap = () => document.querySelector("[data-zone-map]");
+
+const createZoomPitchButton = (pitch, isReadonly) => {
+  const button = createPitchButton(pitch, isReadonly);
+  if (isReadonly && pitch.status === "free") {
+    // Lageplan: freier Platz führt direkt zur Buchung mit vorausgewähltem Platz.
+    button.classList.remove("is-readonly");
+    button.removeAttribute("aria-disabled");
+    button.title = t("Diesen Platz anfragen", "Request this pitch");
+    button.addEventListener("click", () => {
+      if (editorState.active) {
+        return;
+      }
+      window.location.href = `./buchen.html?platz=${encodeURIComponent(button.dataset.pitchLabel || "")}`;
+    });
+  }
+  return button;
+};
+
+const renderZoneLayer = (map, zone, { animate = true } = {}) => {
+  const box = ZONE_MAP_BOXES[zone];
+  const world = map.querySelector(".zone-map-world");
+  if (!box || !world) {
+    return;
+  }
+  const isReadonly = map.dataset.readonly === "true";
+  const pitches = groupedPitches().get(zone) || [];
+  const signature = `${currentLanguage}|${pitches.map((pitch) => `${pitch.number}:${pitch.status}`).join(",")}|${preferredPitchInput?.value || ""}`;
+
+  let layer = world.querySelector(`.zone-detail-layer[data-zone="${zone}"]`);
+  if (layer && layer.dataset.signature === signature) {
+    return;
+  }
+
+  if (!layer) {
+    layer = document.createElement("div");
+    layer.className = "zone-detail-layer";
+    layer.dataset.zone = zone;
+    layer.style.left = `${(box.x / ZONE_MAP_SIZE.width) * 100}%`;
+    layer.style.top = `${(box.y / ZONE_MAP_SIZE.height) * 100}%`;
+    layer.style.width = `${(box.w / ZONE_MAP_SIZE.width) * 100}%`;
+    layer.style.height = `${(box.h / ZONE_MAP_SIZE.height) * 100}%`;
+    const image = document.createElement("img");
+    image.className = "zone-detail-photo";
+    image.src = normalizedZoneMeta[zone]?.image || "";
+    image.alt = "";
+    layer.appendChild(image);
+    const overlay = document.createElement("div");
+    overlay.className = "zone-detail-points";
+    layer.appendChild(overlay);
+    world.appendChild(layer);
+  }
+
+  layer.dataset.signature = signature;
+  layer.classList.toggle("is-static", !animate);
+  layer.classList.toggle("is-dense", pitches.length > 16);
+  const overlay = layer.querySelector(".zone-detail-points");
+  overlay.innerHTML = "";
+  const pitchByNumber = new Map(pitches.map((pitch) => [String(pitch.number), pitch]));
+  getPitchLayout(zone, pitches).forEach((layout, index) => {
+    const pitch = pitchByNumber.get(layout.number);
+    if (!pitch) {
+      return;
+    }
+    const button = createZoomPitchButton(pitch, isReadonly);
+    button.classList.add("zone-pitch");
+    button.style.left = layout.left;
+    button.style.top = layout.top;
+    button.style.setProperty("--i", String(index));
+    overlay.appendChild(button);
+  });
+};
+
+const updateZoneToolbar = (map, zone) => {
+  const toolbar = map.querySelector(".zone-map-toolbar");
+  if (!toolbar) {
+    return;
+  }
+  const pitches = groupedPitches().get(zone) || [];
+  const title = toolbar.querySelector("[data-zone-toolbar-title]");
+  const count = toolbar.querySelector("[data-zone-toolbar-count]");
+  const anyButton = toolbar.querySelector("[data-zone-any]");
+  if (title) {
+    title.textContent = getZoneDisplayName(zone);
+  }
+  if (count) {
+    const { state, text } = getZoneAvailability(pitches.length ? pitches : [{ status: "occupied" }]);
+    count.className = `availability-zone-count ${pitches.length ? state : "is-loading"}`;
+    count.textContent = pitches.length ? text : t("Suche freie Plätze", "Searching free pitches");
+  }
+  if (anyButton) {
+    anyButton.hidden = map.dataset.readonly === "true";
+    anyButton.textContent = t("Beliebiger Platz hier", "Any pitch here");
+  }
+};
+
+const applyZoneZoom = (map, zone, { instant = false } = {}) => {
+  const world = map.querySelector(".zone-map-world");
+  const box = ZONE_MAP_BOXES[zone];
+  if (!world || !box) {
+    return;
+  }
+  const width = map.clientWidth;
+  const ratio = width / ZONE_MAP_SIZE.width;
+  const baseHeight = ZONE_MAP_SIZE.height * ratio;
+  const boxW = box.w * ratio;
+  const boxH = box.h * ratio;
+  const toolbar = map.querySelector(".zone-map-toolbar");
+  const toolbarSpace = (toolbar && !toolbar.hidden ? toolbar.offsetHeight : 48) + 16;
+  const maxHeight = Math.max(baseHeight, window.innerHeight * 0.78);
+  const targetHeight = Math.max(baseHeight, Math.min(width * (box.h / box.w) * 0.96 + toolbarSpace + 8, maxHeight));
+  const scale = Math.min((width * 0.96) / boxW, (targetHeight - toolbarSpace - 12) / boxH);
+  const translateX = width / 2 - (box.x * ratio + boxW / 2) * scale;
+  const translateY = toolbarSpace / 2 + targetHeight / 2 - (box.y * ratio + boxH / 2) * scale;
+
+  map.classList.toggle("is-instant", instant);
+  map.style.height = `${targetHeight}px`;
+  world.style.setProperty("--zoom", String(scale));
+  world.style.transform = `translate(${translateX}px, ${translateY}px) scale(${scale})`;
+};
+
+const zoomIntoZone = (map, zone) => {
+  if (!ZONE_MAP_BOXES[zone]) {
+    return;
+  }
+  const previous = map.dataset.activeZone;
+  map.dataset.activeZone = zone;
+  renderZoneLayer(map, zone);
+  updateZoneToolbar(map, zone);
+
+  if (!previous) {
+    map.style.height = `${map.clientHeight}px`;
+    void map.offsetHeight;
+  }
+  map.classList.remove("is-closing");
+  map.classList.add("is-zoomed");
+  map.querySelectorAll(".zone-detail-layer").forEach((layer) => {
+    layer.classList.toggle("is-open", layer.dataset.zone === zone);
+  });
+  map.querySelectorAll(".zone-shape").forEach((shape) => {
+    shape.classList.toggle("is-current", shape.dataset.zone === zone);
+  });
+  const toolbar = map.querySelector(".zone-map-toolbar");
+  if (toolbar) {
+    toolbar.hidden = false;
+  }
+  applyZoneZoom(map, zone);
+
+  const header = document.querySelector(".site-header");
+  const headerBottom = header ? Math.max(0, header.getBoundingClientRect().bottom) : 0;
+  const rect = map.getBoundingClientRect();
+  if (rect.top < headerBottom || rect.top > window.innerHeight * 0.35) {
+    scrollBelowHeader(map);
+  }
+};
+
+const zoomOutZoneMap = (map) => {
+  if (!map || !map.dataset.activeZone) {
+    return;
+  }
+  const world = map.querySelector(".zone-map-world");
+  delete map.dataset.activeZone;
+  // Stellplätze sofort ausblenden, bevor der Zoom zurückläuft.
+  map.classList.add("is-closing");
+  map.classList.remove("is-zoomed", "is-instant");
+  map.querySelectorAll(".zone-detail-layer, .zone-shape").forEach((node) => node.classList.remove("is-open", "is-current"));
+  map.style.height = `${(map.clientWidth * ZONE_MAP_SIZE.height) / ZONE_MAP_SIZE.width}px`;
+  if (world) {
+    world.style.transform = "";
+  }
+  const toolbar = map.querySelector(".zone-map-toolbar");
+  if (toolbar) {
+    toolbar.hidden = true;
+  }
+  window.setTimeout(() => {
+    if (!map.dataset.activeZone) {
+      map.style.height = "";
+      map.classList.remove("is-closing");
+      world?.style.setProperty("--zoom", "1");
+    }
+  }, 900);
+};
+
+const refreshZoneMap = () => {
+  const map = getZoneMap();
+  const zone = map?.dataset.activeZone;
+  if (!map || !zone) {
+    return;
+  }
+  renderZoneLayer(map, zone, { animate: false });
+  updateZoneToolbar(map, zone);
+};
+
+const bindZoneMap = () => {
+  const map = getZoneMap();
+  if (!map) {
+    return;
+  }
+  map.querySelector("[data-zone-back]")?.addEventListener("click", () => zoomOutZoneMap(map));
+  map.querySelector("[data-zone-any]")?.addEventListener("click", () => {
+    if (map.dataset.activeZone) {
+      selectAnyPitchInZone(map.dataset.activeZone);
+    }
+  });
+  document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && map.dataset.activeZone && (!pitchDetailModal || pitchDetailModal.hidden)) {
+      zoomOutZoneMap(map);
+    }
+  });
+  let resizeFrame = 0;
+  window.addEventListener("resize", () => {
+    window.cancelAnimationFrame(resizeFrame);
+    resizeFrame = window.requestAnimationFrame(() => {
+      if (map.dataset.activeZone) {
+        applyZoneZoom(map, map.dataset.activeZone, { instant: true });
+      }
+    });
+  });
+};
+
+const applyPitchFromQuery = () => {
+  const label = new URLSearchParams(window.location.search).get("platz");
+  if (!label || !preferredPitchInput || !pitchSelectionStatus) {
+    return;
+  }
+  const pitch = (bootstrapData.pitches || []).find((entry) => formatPitchLabel(entry.zone, entry.number) === label);
+  if (!pitch || pitch.status !== "free") {
+    return;
+  }
+  const button = createPitchButton(pitch, false);
+  setSelectedPitch(button);
+  refreshZoneMap();
+  scrollToBookingForm();
 };
 
 const closePitchDetail = () => {
@@ -1085,14 +1416,53 @@ const openPitchDetail = (zone, isReadonly) => {
   pitchDetailModal.hidden = false;
   document.body.style.overflow = "hidden";
   pitchDetailTitle.textContent = zoneMeta.title || "Stellplätze";
-  pitchDetailSubtitle.textContent = zoneMeta.subtitle || "Bereich";
+  pitchDetailSubtitle.textContent = pitches.length > 0 ? formatZoneRange(pitches) : zoneMeta.subtitle || "Bereich";
   pitchDetailMap.className = `pitch-detail-map is-zone-${zone}`;
   pitchDetailMap.innerHTML = "";
 
-  const note = document.createElement("p");
-  note.className = "pitch-detail-note";
-  note.textContent = zoneMeta.note || "Detailansicht";
-  pitchDetailMap.appendChild(note);
+  const tabs = document.createElement("div");
+  tabs.className = "pitch-detail-tabs";
+  tabs.setAttribute("role", "tablist");
+  tabs.setAttribute("aria-label", t("Zone wählen", "Choose zone"));
+  ["wiese1", "wiese2", "wiese3", "see"].forEach((tabZone) => {
+    const tabPitches = groups.get(tabZone) || [];
+    if (tabPitches.length === 0) {
+      return;
+    }
+    const { freeCount, state } = getZoneAvailability(tabPitches);
+    const tab = document.createElement("button");
+    tab.type = "button";
+    tab.className = `pitch-detail-tab ${state}`;
+    tab.setAttribute("role", "tab");
+    tab.setAttribute("aria-selected", String(tabZone === zone));
+    tab.classList.toggle("is-active", tabZone === zone);
+    const tabName = document.createElement("span");
+    tabName.textContent = getZoneDisplayName(tabZone);
+    const tabCount = document.createElement("small");
+    tabCount.textContent = `${freeCount} ${t("frei", "free")}`;
+    tab.append(tabName, tabCount);
+    tab.addEventListener("click", () => {
+      if (tabZone !== activeDetailZone) {
+        openPitchDetail(tabZone, isReadonly);
+      }
+    });
+    tabs.appendChild(tab);
+  });
+  pitchDetailMap.appendChild(tabs);
+
+  const stats = document.createElement("div");
+  stats.className = "pitch-detail-stats";
+  [
+    { status: "free", label: t("Frei", "Free") },
+    { status: "reserved", label: t("Reserviert", "Reserved") },
+    { status: "occupied", label: t("Besetzt", "Occupied") },
+  ].forEach(({ status, label }) => {
+    const chip = document.createElement("span");
+    chip.className = `status-chip ${status}`;
+    chip.textContent = `${pitches.filter((pitch) => pitch.status === status).length} ${label}`;
+    stats.appendChild(chip);
+  });
+  pitchDetailMap.appendChild(stats);
 
   if (!isReadonly) {
     const anyPitchButton = document.createElement("button");
@@ -1179,12 +1549,21 @@ const loadBootstrap = async () => {
 };
 
 const refreshPublicData = async ({ showLoading = true } = {}) => {
+  let unchanged = false;
   if (showLoading) {
     setAvailabilityLoading(true);
   }
 
   try {
     await loadBootstrap();
+    // Hintergrund-Aktualisierung ohne Änderung: nichts neu zeichnen. Verhindert
+    // Flackern, verlorenen Fokus und das Zurücksetzen der Detailansicht.
+    const signature = JSON.stringify(bootstrapData);
+    if (!showLoading && signature === lastRenderedBootstrapSignature) {
+      unchanged = true;
+      return;
+    }
+    lastRenderedBootstrapSignature = signature;
     ensureSelectedPitchStillAvailable();
     updateContactLinks();
     renderSitePlan();
@@ -1196,9 +1575,12 @@ const refreshPublicData = async ({ showLoading = true } = {}) => {
     if (activeDetailZone && pitchDetailModal && !pitchDetailModal.hidden) {
       openPitchDetail(activeDetailZone, activeDetailReadonly);
     }
+    refreshZoneMap();
   } finally {
-    setAvailabilityLoading(false);
-    if (availabilityCalendarStatus) {
+    if (!unchanged) {
+      setAvailabilityLoading(false);
+    }
+    if (!unchanged && availabilityCalendarStatus) {
       availabilityCalendarStatus.textContent = getSelectedAvailabilityRange().valid
         ? t("Freie Plätze aktualisiert", "Free pitches updated")
         : t("Bitte Reisezeitraum wählen", "Please choose travel dates");
@@ -1224,6 +1606,7 @@ const submitBooking = async () => {
     childrenAge: data.get("childrenAge"),
     estimatedTotal: data.get("estimatedTotal"),
     message: data.get("message"),
+    website: data.get("website") || "",
   };
 
   const response = await fetch("/api/public/bookings", {
@@ -1253,6 +1636,7 @@ const submitContactRequest = async () => {
     phone: data.get("phone"),
     subject: data.get("subject"),
     message: data.get("message"),
+    website: data.get("website") || "",
   };
 
   const response = await fetch("/api/public/contact", {
@@ -1284,7 +1668,7 @@ const publicApi = async (url, options = {}) => {
       ...options,
     });
   } catch (_error) {
-    throw new Error("Server nicht erreichbar. Bitte die Website über http://localhost:3001 öffnen.");
+    throw new Error("Server nicht erreichbar. Bitte Internetverbindung prüfen und erneut versuchen.");
   }
   const isJson = (response.headers.get("content-type") || "").includes("application/json");
   const data = isJson ? await response.json() : null;
@@ -1574,27 +1958,30 @@ const applyExactTextTranslations = () => {
 
 const initLanguageSwitch = () => {
   const header = document.querySelector(".site-header");
-  if (!header || header.querySelector(".language-switch")) {
+  if (!header) {
     return;
   }
 
-  header.insertAdjacentHTML(
-    "beforeend",
-    `
-      <div class="language-switch" aria-label="Sprache">
-        <button type="button" class="language-switch-button" data-language="de">DE</button>
-        <button type="button" class="language-switch-button" data-language="en">EN</button>
-      </div>
-    `,
-  );
+  // Der Server liefert den Umschalter normalerweise schon im HTML aus (kein Springen
+  // des Headers). Nur als Rückfall wird er hier eingefügt.
+  if (!header.querySelector(".language-switch")) {
+    header.insertAdjacentHTML(
+      "beforeend",
+      `<div class="language-switch" aria-label="Sprache"><button type="button" class="language-switch-button" data-language="de">DE</button><button type="button" class="language-switch-button" data-language="en">EN</button></div>`,
+    );
+  }
 
-  document.querySelectorAll(".language-switch-button").forEach((button) => {
-    button.addEventListener("click", () => {
-      if (button.dataset.language !== currentLanguage) {
+  // Delegation statt Listener pro Button: funktioniert auch bei im Editor
+  // gespeicherten Seiten, in denen der Umschalter bereits im HTML steht.
+  if (!header.dataset.languageSwitchBound) {
+    header.dataset.languageSwitchBound = "true";
+    header.addEventListener("click", (event) => {
+      const button = event.target.closest(".language-switch-button");
+      if (button && button.dataset.language !== currentLanguage) {
         setLanguage(button.dataset.language, { reload: true });
       }
     });
-  });
+  }
 
   syncLanguageButtons();
 };
@@ -1626,6 +2013,8 @@ const applyLanguageState = () => {
   updateContactLinks();
   updateLanguageLinks();
   syncLanguageButtons();
+  syncNavLabels();
+  placeNavIndicator();
 };
 
 const setLanguage = (language, { reload = false } = {}) => {
@@ -1652,31 +2041,60 @@ const syncLanguageButtons = () => {
   });
 };
 
+const getOverviewCardHref = (card) => {
+  const href = card.dataset.href || card.querySelector("a[href]")?.getAttribute("href");
+  if (!href) {
+    return "";
+  }
+  // Sprache beibehalten (die Karten sind keine echten Links und werden von
+  // updateLanguageLinks nicht erfasst).
+  const url = new URL(href, window.location.href);
+  if (currentLanguage === "en") {
+    url.searchParams.set("lang", "en");
+  }
+  return url.href;
+};
+
+let overviewCardsBound = false;
 const initOverviewCardLinks = () => {
   document.querySelectorAll(".overview-card").forEach((card) => {
-    if (card.dataset.cardLinkBound === "true") {
-      return;
-    }
-    const href = card.dataset.href;
-    const link = href ? { click: () => { window.location.href = href; } } : card.querySelector('a[href]');
-    if (!link) {
-      return;
-    }
-    card.dataset.cardLinkBound = "true";
     card.tabIndex = 0;
     card.setAttribute("role", "link");
-    card.addEventListener("click", (event) => {
-      if (event.target.closest("a, button, input, textarea, select")) {
-        return;
-      }
-      link.click();
-    });
-    card.addEventListener("keydown", (event) => {
-      if (event.key === "Enter" || event.key === " ") {
-        event.preventDefault();
-        link.click();
-      }
-    });
+  });
+  if (overviewCardsBound) {
+    return;
+  }
+  overviewCardsBound = true;
+  const openCard = (card, newTab) => {
+    const href = getOverviewCardHref(card);
+    if (!href) {
+      return;
+    }
+    if (newTab) {
+      window.open(href, "_blank", "noopener");
+    } else {
+      window.location.href = href;
+    }
+  };
+  document.addEventListener("click", (event) => {
+    const card = event.target.closest(".overview-card");
+    if (!card || document.body.classList.contains("is-editor-active") || event.target.closest("a, button, input, textarea, select")) {
+      return;
+    }
+    openCard(card, event.ctrlKey || event.metaKey);
+  });
+  document.addEventListener("auxclick", (event) => {
+    const card = event.target.closest(".overview-card");
+    if (card && event.button === 1 && !document.body.classList.contains("is-editor-active")) {
+      openCard(card, true);
+    }
+  });
+  document.addEventListener("keydown", (event) => {
+    const card = event.target.closest?.(".overview-card");
+    if (card && event.target === card && (event.key === "Enter" || event.key === " ")) {
+      event.preventDefault();
+      openCard(card, false);
+    }
   });
 };
 
@@ -1686,17 +2104,99 @@ const initParallaxBanners = () => {
     return;
   }
 
+  if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    return;
+  }
+
+  // Max. einmal pro Frame rechnen und nur, solange das Banner sichtbar ist.
+  let framePending = false;
   const updateParallax = () => {
+    framePending = false;
+    const viewportHeight = window.innerHeight;
     layers.forEach((layer) => {
       const rect = layer.getBoundingClientRect();
+      if (rect.bottom < 0 || rect.top > viewportHeight) {
+        return;
+      }
       const shift = Math.max(-36, Math.min(36, rect.top * -0.08));
-      layer.style.setProperty("--hero-shift", `${shift.toFixed(2)}px`);
+      layer.style.setProperty("--hero-shift", `${shift.toFixed(1)}px`);
     });
+  };
+  const scheduleParallax = () => {
+    if (!framePending) {
+      framePending = true;
+      requestAnimationFrame(updateParallax);
+    }
   };
 
   updateParallax();
-  window.addEventListener("scroll", updateParallax, { passive: true });
-  window.addEventListener("resize", updateParallax);
+  window.addEventListener("scroll", scheduleParallax, { passive: true });
+  window.addEventListener("resize", scheduleParallax, { passive: true });
+};
+
+// Runder Rahmen hinter dem aktiven Menüpunkt. Ein eigenes Element, damit beim
+// Seitenwechsel nur der Rahmen gleitet und die Texte nicht überblenden.
+const syncNavLabels = () => {
+  nav?.querySelectorAll("a:not(.nav-cta)").forEach((link) => {
+    link.dataset.label = link.textContent.trim();
+  });
+};
+
+let placeNavIndicator = () => {};
+const initNavIndicator = () => {
+  if (!nav) {
+    return;
+  }
+  let indicator = nav.querySelector(".nav-indicator");
+  if (!indicator) {
+    indicator = document.createElement("span");
+    indicator.className = "nav-indicator";
+    indicator.setAttribute("aria-hidden", "true");
+    nav.prepend(indicator);
+  }
+  syncNavLabels();
+  placeNavIndicator = () => {
+    const active = nav.querySelector("a.is-active:not(.nav-cta)");
+    if (!active) {
+      nav.classList.remove("has-indicator");
+      return;
+    }
+    indicator.style.width = `${active.offsetWidth}px`;
+    indicator.style.height = `${active.offsetHeight}px`;
+    indicator.style.transform = `translate(${active.offsetLeft}px, ${active.offsetTop}px)`;
+    nav.classList.add("has-indicator");
+  };
+  placeNavIndicator();
+  if ("ResizeObserver" in window) {
+    new ResizeObserver(() => placeNavIndicator()).observe(nav);
+  }
+  document.fonts?.ready.then(() => placeNavIndicator());
+};
+
+// Seiten im Hintergrund vorladen, sobald der Mauszeiger auf einem Link verweilt
+// (Chrome/Edge). Der Klick öffnet die Seite dann praktisch ohne Wartezeit.
+const initSpeculativeLoading = () => {
+  if (!HTMLScriptElement.supports?.("speculationrules") || document.querySelector('script[type="speculationrules"]')) {
+    return;
+  }
+  const rules = document.createElement("script");
+  rules.type = "speculationrules";
+  rules.textContent = JSON.stringify({
+    prerender: [
+      {
+        where: {
+          and: [
+            { href_matches: "/*" },
+            { not: { href_matches: "/admin/*" } },
+            { not: { href_matches: "/api/*" } },
+            { not: { selector_matches: "[data-editor-ui] a, .site-editor a" } },
+          ],
+        },
+        eagerness: "moderate",
+      },
+    ],
+  });
+  document.head.append(rules);
 };
 
 const initPageReadyState = () => {
@@ -2882,22 +3382,23 @@ const initPublicEditor = async () => {
     updateEditorAuthUi();
   }
 
-  try {
-    const session = await publicApi("/api/auth/session");
-    editorState.session = session;
-    if (session.user) {
+  // Sitzungsprüfung läuft im Hintergrund: die Seite (Buttons, Karten, Daten)
+  // wartet nicht mehr auf diese Server-Antwort.
+  publicApi("/api/auth/session")
+    .then((session) => {
+      editorState.session = session;
       updateEditorAuthUi();
-      loadAdminBootstrap().catch((error) => {
-        setEditorStatusMessage(error.message || "Admin-Daten konnten nicht geladen werden.");
-      });
-    } else {
+      if (session?.user) {
+        loadAdminBootstrap().catch((error) => {
+          setEditorStatusMessage(error.message || "Admin-Daten konnten nicht geladen werden.");
+        });
+      }
+    })
+    .catch((error) => {
+      editorState.session = null;
       updateEditorAuthUi();
-    }
-  } catch (error) {
-    editorState.session = null;
-    updateEditorAuthUi();
-    loginStatus.textContent = error.message;
-  }
+      loginStatus.textContent = error.message;
+    });
 
   enableButton.addEventListener("click", () => {
     editorState.active = !editorState.active;
@@ -2911,10 +3412,6 @@ const initPublicEditor = async () => {
     }
     updatePitchDetailEditorUi();
   });
-
-  initOverviewCardLinks();
-  initParallaxBanners();
-  initPageReadyState();
 
   saveButton.addEventListener("click", saveCurrentPage);
 
@@ -3046,6 +3543,11 @@ const initPublicEditor = async () => {
 
 initLanguageSwitch();
 applyLanguageState();
+initNavIndicator();
+initOverviewCardLinks();
+initParallaxBanners();
+initPageReadyState();
+initSpeculativeLoading();
 
 if (year) {
   year.textContent = new Date().getFullYear();
@@ -3057,11 +3559,27 @@ if (navToggle && nav) {
     navToggle.setAttribute("aria-expanded", String(isOpen));
   });
 
-  nav.querySelectorAll("a").forEach((link) => {
-    link.addEventListener("click", () => {
+  const closeNav = () => {
+    if (nav.classList.contains("is-open")) {
       nav.classList.remove("is-open");
       navToggle.setAttribute("aria-expanded", "false");
-    });
+    }
+  };
+
+  nav.querySelectorAll("a").forEach((link) => {
+    link.addEventListener("click", closeNav);
+  });
+
+  document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape") {
+      closeNav();
+    }
+  });
+
+  document.addEventListener("click", (event) => {
+    if (!event.target.closest(".site-header")) {
+      closeNav();
+    }
   });
 }
 
@@ -3075,11 +3593,21 @@ const init = async () => {
   syncFormDatesToAvailability();
   await refreshPublicData();
   closePitchDetail();
+  bindZoneHighlight();
+  bindZoneMap();
+  applyPitchFromQuery();
+
   zoneDetailTriggers.forEach((trigger) => {
     trigger.addEventListener("click", () => {
       const zone = trigger.dataset.zoneDetailTrigger;
       const isReadonly = trigger.dataset.zoneReadonly === "true";
-      openPitchDetail(zone, isReadonly);
+      const zoneMap = getZoneMap();
+      if (zoneMap && !editorState.active) {
+        zoomIntoZone(zoneMap, zone);
+      } else {
+        // Im Editor-Modus bleibt die Detailansicht (Dialog), dort werden Positionen gezogen und gespeichert.
+        openPitchDetail(zone, isReadonly);
+      }
       refreshPublicData().catch(() => {});
     });
   });
@@ -3089,7 +3617,7 @@ const init = async () => {
   });
 
   document.addEventListener("keydown", (event) => {
-    if (event.key === "Escape" && !pitchDetailModal.hidden) {
+    if (event.key === "Escape" && pitchDetailModal && !pitchDetailModal.hidden) {
       closePitchDetail();
     }
   });
@@ -3105,15 +3633,23 @@ const init = async () => {
     window.clearInterval(liveRefreshTimer);
   }
 
-  liveRefreshTimer = window.setInterval(() => {
-    runLiveRefresh().catch(() => {});
-  }, 3000);
+  // Live-Verfügbarkeit nur auf Seiten, die sie anzeigen (Buchen, Lageplan).
+  // Der Server cached die Belegung 10 s, häufigeres Abfragen bringt nichts.
+  const pageShowsAvailability = Boolean(
+    document.querySelector(".availability-zone-count, [data-zone-count], #pitch-detail-modal, #booking-form"),
+  );
 
-  document.addEventListener("visibilitychange", () => {
-    if (document.visibilityState === "visible") {
+  if (pageShowsAvailability) {
+    liveRefreshTimer = window.setInterval(() => {
       runLiveRefresh().catch(() => {});
-    }
-  });
+    }, LIVE_REFRESH_INTERVAL_MS);
+
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "visible") {
+        runLiveRefresh().catch(() => {});
+      }
+    });
+  }
 
   const triggerAvailabilityRefresh = async () => {
     syncAvailabilityDatesToForm();
@@ -3167,7 +3703,7 @@ const init = async () => {
       bookingSubmitButton.disabled = false;
     };
 
-    childrenAgeInput.addEventListener("blur", () => {
+    childrenAgeInput?.addEventListener("blur", () => {
       const normalized = normalizeChildAges(childrenAgeInput.value);
       if (normalized) {
         childrenAgeInput.value = normalized;
@@ -3215,22 +3751,22 @@ const init = async () => {
       const hasMissingField = requiredValues.some((value) => !String(value || "").trim());
 
       if (hasMissingField) {
-        formStatus.textContent = "Bitte alle Pflichtfelder ausfüllen, damit die Anfrage vorbereitet werden kann.";
+        formStatus.textContent = t("Bitte alle Pflichtfelder ausfüllen, damit die Anfrage vorbereitet werden kann.", "Please fill in all required fields so the request can be prepared.");
         return;
       }
 
       if (pitchTypes.length === 0) {
-        formStatus.textContent = "Bitte mindestens eine Platzart auswählen.";
+        formStatus.textContent = t("Bitte mindestens eine Platzart auswählen.", "Please choose at least one pitch type.");
         return;
       }
 
       if (children > 0 && !String(data.get("childrenAge") || "").trim()) {
-        formStatus.textContent = "Bitte das Alter der Kinder angeben.";
+        formStatus.textContent = t("Bitte das Alter der Kinder angeben.", "Please enter the children's ages.");
         return;
       }
 
       try {
-        formStatus.textContent = "Anfrage wird gespeichert...";
+        formStatus.textContent = t("Anfrage wird gesendet …", "Sending request …");
         setSubmitButtonLoading(bookingSubmitButton, true);
         await submitBooking();
         bookingForm.reset();
@@ -3245,7 +3781,7 @@ const init = async () => {
           preferredPitchInput.value = "";
         }
         if (pitchSelectionStatus) {
-          pitchSelectionStatus.textContent = "Noch kein Wunschstellplatz ausgewählt.";
+          pitchSelectionStatus.textContent = t("Noch kein Wunschstellplatz ausgewählt.", "No preferred pitch selected yet.");
         }
         document.querySelectorAll(".pitch-button.is-selected").forEach((button) => {
           button.classList.remove("is-selected");
@@ -3254,12 +3790,12 @@ const init = async () => {
         updateBookingEstimate();
         refreshPublicData().catch(() => {});
         if (bookingSubmitButton) {
-          bookingSubmitButton.textContent = "Anfrage gesendet";
+          bookingSubmitButton.textContent = t("Anfrage gesendet", "Request sent");
           bookingSubmitButton.classList.add("is-success");
           bookingSubmitButton.dataset.loading = "false";
           bookingSubmitButton.disabled = false;
         }
-        formStatus.textContent = "Die Anfrage wurde erfolgreich gespeichert.";
+        formStatus.textContent = t("Danke! Ihre Anfrage ist bei uns eingegangen.", "Thank you! We have received your request.");
       } catch (error) {
         formStatus.textContent = error.message;
         setSubmitButtonLoading(bookingSubmitButton, false);
@@ -3307,22 +3843,22 @@ const init = async () => {
       const hasMissingField = requiredValues.some((value) => !String(value || "").trim());
 
       if (hasMissingField) {
-        contactFormStatus.textContent = "Bitte alle Pflichtfelder ausfüllen.";
+        contactFormStatus.textContent = t("Bitte alle Pflichtfelder ausfüllen.", "Please fill in all required fields.");
         return;
       }
 
       try {
-        contactFormStatus.textContent = "Nachricht wird gespeichert...";
+        contactFormStatus.textContent = t("Nachricht wird gesendet …", "Sending message …");
         setSubmitButtonLoading(contactSubmitButton, true);
         await submitContactRequest();
         contactForm.reset();
         if (contactSubmitButton) {
-          contactSubmitButton.textContent = "Anfrage gesendet";
+          contactSubmitButton.textContent = t("Nachricht gesendet", "Message sent");
           contactSubmitButton.classList.add("is-success");
           contactSubmitButton.dataset.loading = "false";
           contactSubmitButton.disabled = false;
         }
-        contactFormStatus.textContent = "Die Nachricht wurde erfolgreich gespeichert.";
+        contactFormStatus.textContent = t("Danke! Ihre Nachricht ist bei uns eingegangen.", "Thank you! We have received your message.");
       } catch (error) {
         contactFormStatus.textContent = error.message;
         setSubmitButtonLoading(contactSubmitButton, false);

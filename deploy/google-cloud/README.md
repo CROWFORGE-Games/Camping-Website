@@ -17,12 +17,13 @@ Camping-App), Logins in **Firebase Authentication**, Bild-Uploads im Cloud-Stora
   -BucketName "dein-bestehender-state-bucket" `
   -FirebaseWebApiKey "AIza..." `
   -AdminEmail "admin@deinedomain.at" `
-  -ResendFromEmail "noreply@deinedomain.at" `
-  -ResendApiKeySecret "resend-api-key"
+  -SmtpHost "w01343d1.kasserver.com" `
+  -SmtpUser "info@hiasenhof-thiersee.at" `
+  -SmtpPasswordSecret "camping-smtp-password"
 ```
 
 Standardwerte: Projekt `crowforge-platform`, Region `europe-west1`, Service `camping-website`.
-Bereits gesetzte Variablen und Secrets (z. B. `RESEND_API_KEY`) bleiben erhalten.
+Bereits gesetzte Variablen und Secrets (z. B. `SMTP_PASS`) bleiben erhalten.
 
 Das Skript
 
@@ -44,5 +45,6 @@ schon unter `uploads/` und bleiben unter denselben URLs erreichbar.
 | `STORAGE_BUCKET` | Bucket für Uploads |
 | `ADMIN_EMAIL` | Login mit „admin“ → diese Adresse |
 | `SESSION_DAYS` | Gültigkeit der Login-Session (1–14, Standard 7) |
-| `RESEND_API_KEY` / `RESEND_FROM_EMAIL` / `RESEND_FROM_NAME` | E-Mail-Versand |
+| `SMTP_HOST` / `SMTP_PORT` / `SMTP_USER` / `SMTP_PASS` (Secret) | E-Mail-Versand über das Postfach beim Hoster |
+| `MAIL_FROM` / `MAIL_FROM_NAME` | Absenderadresse (Standard `SMTP_USER`) und -name |
 | `TRUST_PROXY=1`, `SESSION_COOKIE_SECURE=true` | hinter Cloud Run |
