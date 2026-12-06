@@ -8,6 +8,7 @@ try {
 }
 
 const express = require("express");
+const compression = require("compression");
 const fs = require("fs");
 const path = require("path");
 const crypto = require("crypto");
@@ -439,17 +440,49 @@ const readEditablePage = async (slug, language = "de") => {
   return { ...entry, content: stored || readTemplate(entry.file) };
 };
 
+// Wird auf jede ausgelieferte Seite angewendet – auch auf im Editor gespeicherte
+// Fassungen aus Firestore, die alte <head>-Inhalte mitbringen können.
+const FONT_PRELOADS = [
+  "/assets/fonts/sora-latin-wght-normal.woff2",
+  "/assets/fonts/cormorant-garamond-latin-wght-normal.woff2",
+]
+  .map((href) => `<link rel="preload" href="${href}" as="font" type="font/woff2" crossorigin>`)
+  .join("\n    ");
+const HERO_IMAGE_URL = "https://hiasenhof-thiersee.at/wp-content/uploads/2021/09/header_hiasenhof.jpg";
+
+const languageSwitchHtml = (language) => {
+  const button = (code) =>
+    `<button type="button" class="language-switch-button${language === code ? " is-active" : ""}" data-language="${code}">${code.toUpperCase()}</button>`;
+  return `<div class="language-switch" aria-label="Sprache">${button("de")}${button("en")}</div>`;
+};
+
+const enhancePublicHtml = (html, language) => {
+  let out = String(html || "");
+  // Google Fonts entfernen (Schriften liegen jetzt selbst unter /assets/fonts).
+  out = out.replace(/\s*<link[^>]+(?:fonts\.googleapis\.com|fonts\.gstatic\.com)[^>]*>/gi, "");
+  if (!out.includes('rel="preload" href="/assets/fonts/')) {
+    const headExtras = `${FONT_PRELOADS}\n    <link rel="preconnect" href="https://hiasenhof-thiersee.at">\n    <link rel="preload" href="${HERO_IMAGE_URL}" as="image">`;
+    out = out.replace(/<link rel="stylesheet" href="\.\/styles\.css"\s*\/?>/i, (match) => `${headExtras}\n    ${match}`);
+  }
+  // Sprachumschalter direkt im HTML, damit der Header nach dem Laden nicht springt.
+  if (!out.includes('class="language-switch"')) {
+    out = out.replace(/(<header class="site-header"[\s\S]*?)(<\/header>)/i, (_m, inner, close) => `${inner}  ${languageSwitchHtml(language)}\n      ${close}`);
+  }
+  return out;
+};
+
 const publicPageContent = async (file, language = "de") => {
+  const lang = normalizeLanguage(language);
   const entry = EDITABLE_FILES.find((e) => e.file === file);
   if (entry) {
     try {
-      const stored = await repo.getPage(entry.slug, normalizeLanguage(language));
-      if (stored) return stored;
+      const stored = await repo.getPage(entry.slug, lang);
+      if (stored) return enhancePublicHtml(stored, lang);
     } catch (error) {
       console.error("Seiteninhalt konnte nicht geladen werden, Vorlage wird genutzt.", error);
     }
   }
-  return readTemplate(file);
+  return enhancePublicHtml(readTemplate(file), lang);
 };
 
 // ─── Web Push ────────────────────────────────────────────────────────────────
@@ -762,12 +795,14 @@ if (TRUST_PROXY > 0) {
   app.set("trust proxy", TRUST_PROXY);
 }
 
+app.use(compression());
 app.use(express.json({ limit: "5mb" }));
 app.use(express.urlencoded({ extended: true }));
 
 app.get("/health", (_req, res) => res.json({ ok: true }));
 
-app.use("/assets", express.static(path.join(ROOT_DIR, "assets")));
+app.use("/assets/fonts", express.static(path.join(ROOT_DIR, "assets", "fonts"), { maxAge: "365d", immutable: true }));
+app.use("/assets", express.static(path.join(ROOT_DIR, "assets"), { maxAge: "7d" }));
 app.use("/admin", express.static(ADMIN_DIR));
 
 app.get("/uploads/:file", asyncRoute(async (req, res) => {

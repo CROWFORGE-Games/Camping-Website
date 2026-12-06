@@ -11,6 +11,7 @@
     "local": "powershell -NoProfile -ExecutionPolicy Bypass -Command \"$p = Start-Process node -ArgumentList 'server.js' -PassThru; Start-Sleep -Seconds 2; Start-Process 'http://localhost:3001/index.html'; Wait-Process -Id $p.Id\""
   },
   "dependencies": {
+    "compression": "^1.8.2",
     "express": "^4.21.2",
     "firebase-admin": "^14.5.1",
     "multer": "^2.0.2",

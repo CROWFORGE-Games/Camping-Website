@@ -108,6 +108,8 @@ let selectedBookingPitch = null;
 let activeDetailZone = null;
 let activeDetailReadonly = false;
 let liveRefreshTimer = null;
+const LIVE_REFRESH_INTERVAL_MS = 15000;
+let lastRenderedBootstrapSignature = "";
 let availabilityIsLoading = false;
 
 const formatCurrency = (value) => currencyFormatter.format(value);
@@ -179,10 +181,14 @@ const setAvailabilityLoading = (isLoading) => {
   availabilityIsLoading = Boolean(isLoading);
 
   document.querySelectorAll(".availability-zone-count").forEach((label) => {
-    label.classList.remove("is-good", "is-low", "is-full");
-    label.classList.toggle("is-loading", availabilityIsLoading);
     if (availabilityIsLoading) {
+      // Farbstatus nur beim Laden entfernen – sonst verliert die Anzeige
+      // nach jedem Rendern ihre Farbe (grün/gelb/rot).
+      label.classList.remove("is-good", "is-low", "is-full");
+      label.classList.add("is-loading");
       label.textContent = t("Suche freie Plätze", "Searching free pitches");
+    } else if (label.classList.contains("is-loading") && /is-(good|low|full)/.test(label.className)) {
+      label.classList.remove("is-loading");
     }
   });
 
@@ -1525,12 +1531,21 @@ const loadBootstrap = async () => {
 };
 
 const refreshPublicData = async ({ showLoading = true } = {}) => {
+  let unchanged = false;
   if (showLoading) {
     setAvailabilityLoading(true);
   }
 
   try {
     await loadBootstrap();
+    // Hintergrund-Aktualisierung ohne Änderung: nichts neu zeichnen. Verhindert
+    // Flackern, verlorenen Fokus und das Zurücksetzen der Detailansicht.
+    const signature = JSON.stringify(bootstrapData);
+    if (!showLoading && signature === lastRenderedBootstrapSignature) {
+      unchanged = true;
+      return;
+    }
+    lastRenderedBootstrapSignature = signature;
     ensureSelectedPitchStillAvailable();
     updateContactLinks();
     renderSitePlan();
@@ -1544,8 +1559,10 @@ const refreshPublicData = async ({ showLoading = true } = {}) => {
     }
     refreshZoneMap();
   } finally {
-    setAvailabilityLoading(false);
-    if (availabilityCalendarStatus) {
+    if (!unchanged) {
+      setAvailabilityLoading(false);
+    }
+    if (!unchanged && availabilityCalendarStatus) {
       availabilityCalendarStatus.textContent = getSelectedAvailabilityRange().valid
         ? t("Freie Plätze aktualisiert", "Free pitches updated")
         : t("Bitte Reisezeitraum wählen", "Please choose travel dates");
@@ -1629,9 +1646,9 @@ const publicApi = async (url, options = {}) => {
       ...options,
     });
   } catch (_error) {
-    throw new Error("Server nicht erreichbar. Bitte die Website über http://localhost:3001 öffnen.");
+    throw new Error("Server nicht erreichbar. Bitte Internetverbindung prüfen und erneut versuchen.");
   }
-  const isJson = response.headers.get("content-type").includes("application/json");
+  const isJson = (response.headers.get("content-type") || "").includes("application/json");
   const data = isJson ? await response.json() : null;
 
   if (!response.ok) {
@@ -1917,27 +1934,30 @@ const applyExactTextTranslations = () => {
 
 const initLanguageSwitch = () => {
   const header = document.querySelector(".site-header");
-  if (!header || header.querySelector(".language-switch")) {
+  if (!header) {
     return;
   }
 
-  header.insertAdjacentHTML(
-    "beforeend",
-    `
-      <div class="language-switch" aria-label="Sprache">
-        <button type="button" class="language-switch-button" data-language="de">DE</button>
-        <button type="button" class="language-switch-button" data-language="en">EN</button>
-      </div>
-    `,
-  );
+  // Der Server liefert den Umschalter normalerweise schon im HTML aus (kein Springen
+  // des Headers). Nur als Rückfall wird er hier eingefügt.
+  if (!header.querySelector(".language-switch")) {
+    header.insertAdjacentHTML(
+      "beforeend",
+      `<div class="language-switch" aria-label="Sprache"><button type="button" class="language-switch-button" data-language="de">DE</button><button type="button" class="language-switch-button" data-language="en">EN</button></div>`,
+    );
+  }
 
-  document.querySelectorAll(".language-switch-button").forEach((button) => {
-    button.addEventListener("click", () => {
-      if (button.dataset.language !== currentLanguage) {
+  // Delegation statt Listener pro Button: funktioniert auch bei im Editor
+  // gespeicherten Seiten, in denen der Umschalter bereits im HTML steht.
+  if (!header.dataset.languageSwitchBound) {
+    header.dataset.languageSwitchBound = "true";
+    header.addEventListener("click", (event) => {
+      const button = event.target.closest(".language-switch-button");
+      if (button && button.dataset.language !== currentLanguage) {
         setLanguage(button.dataset.language, { reload: true });
       }
     });
-  });
+  }
 
   syncLanguageButtons();
 };
@@ -1995,31 +2015,60 @@ const syncLanguageButtons = () => {
   });
 };
 
+const getOverviewCardHref = (card) => {
+  const href = card.dataset.href || card.querySelector("a[href]")?.getAttribute("href");
+  if (!href) {
+    return "";
+  }
+  // Sprache beibehalten (die Karten sind keine echten Links und werden von
+  // updateLanguageLinks nicht erfasst).
+  const url = new URL(href, window.location.href);
+  if (currentLanguage === "en") {
+    url.searchParams.set("lang", "en");
+  }
+  return url.href;
+};
+
+let overviewCardsBound = false;
 const initOverviewCardLinks = () => {
   document.querySelectorAll(".overview-card").forEach((card) => {
-    if (card.dataset.cardLinkBound === "true") {
-      return;
-    }
-    const href = card.dataset.href;
-    const link = href ? { click: () => { window.location.href = href; } } : card.querySelector('a[href]');
-    if (!link) {
-      return;
-    }
-    card.dataset.cardLinkBound = "true";
     card.tabIndex = 0;
     card.setAttribute("role", "link");
-    card.addEventListener("click", (event) => {
-      if (event.target.closest("a, button, input, textarea, select")) {
-        return;
-      }
-      link.click();
-    });
-    card.addEventListener("keydown", (event) => {
-      if (event.key === "Enter" || event.key === " ") {
-        event.preventDefault();
-        link.click();
-      }
-    });
+  });
+  if (overviewCardsBound) {
+    return;
+  }
+  overviewCardsBound = true;
+  const openCard = (card, newTab) => {
+    const href = getOverviewCardHref(card);
+    if (!href) {
+      return;
+    }
+    if (newTab) {
+      window.open(href, "_blank", "noopener");
+    } else {
+      window.location.href = href;
+    }
+  };
+  document.addEventListener("click", (event) => {
+    const card = event.target.closest(".overview-card");
+    if (!card || document.body.classList.contains("is-editor-active") || event.target.closest("a, button, input, textarea, select")) {
+      return;
+    }
+    openCard(card, event.ctrlKey || event.metaKey);
+  });
+  document.addEventListener("auxclick", (event) => {
+    const card = event.target.closest(".overview-card");
+    if (card && event.button === 1 && !document.body.classList.contains("is-editor-active")) {
+      openCard(card, true);
+    }
+  });
+  document.addEventListener("keydown", (event) => {
+    const card = event.target.closest?.(".overview-card");
+    if (card && event.target === card && (event.key === "Enter" || event.key === " ")) {
+      event.preventDefault();
+      openCard(card, false);
+    }
   });
 };
 
@@ -2029,17 +2078,60 @@ const initParallaxBanners = () => {
     return;
   }
 
+  if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    return;
+  }
+
+  // Max. einmal pro Frame rechnen und nur, solange das Banner sichtbar ist.
+  let framePending = false;
   const updateParallax = () => {
+    framePending = false;
+    const viewportHeight = window.innerHeight;
     layers.forEach((layer) => {
       const rect = layer.getBoundingClientRect();
+      if (rect.bottom < 0 || rect.top > viewportHeight) {
+        return;
+      }
       const shift = Math.max(-36, Math.min(36, rect.top * -0.08));
-      layer.style.setProperty("--hero-shift", `${shift.toFixed(2)}px`);
+      layer.style.setProperty("--hero-shift", `${shift.toFixed(1)}px`);
     });
+  };
+  const scheduleParallax = () => {
+    if (!framePending) {
+      framePending = true;
+      requestAnimationFrame(updateParallax);
+    }
   };
 
   updateParallax();
-  window.addEventListener("scroll", updateParallax, { passive: true });
-  window.addEventListener("resize", updateParallax);
+  window.addEventListener("scroll", scheduleParallax, { passive: true });
+  window.addEventListener("resize", scheduleParallax, { passive: true });
+};
+
+// Seiten im Hintergrund vorladen, sobald der Mauszeiger auf einem Link verweilt
+// (Chrome/Edge). Der Klick öffnet die Seite dann praktisch ohne Wartezeit.
+const initSpeculativeLoading = () => {
+  if (!HTMLScriptElement.supports?.("speculationrules") || document.querySelector('script[type="speculationrules"]')) {
+    return;
+  }
+  const rules = document.createElement("script");
+  rules.type = "speculationrules";
+  rules.textContent = JSON.stringify({
+    prerender: [
+      {
+        where: {
+          and: [
+            { href_matches: "/*" },
+            { not: { href_matches: "/admin/*" } },
+            { not: { href_matches: "/api/*" } },
+            { not: { selector_matches: "[data-editor-ui] a, .site-editor a" } },
+          ],
+        },
+        eagerness: "moderate",
+      },
+    ],
+  });
+  document.head.append(rules);
 };
 
 const initPageReadyState = () => {
@@ -3216,22 +3308,23 @@ const initPublicEditor = async () => {
     updateEditorAuthUi();
   }
 
-  try {
-    const session = await publicApi("/api/auth/session");
-    editorState.session = session;
-    if (session.user) {
+  // Sitzungsprüfung läuft im Hintergrund: die Seite (Buttons, Karten, Daten)
+  // wartet nicht mehr auf diese Server-Antwort.
+  publicApi("/api/auth/session")
+    .then((session) => {
+      editorState.session = session;
       updateEditorAuthUi();
-      loadAdminBootstrap().catch((error) => {
-        setEditorStatusMessage(error.message || "Admin-Daten konnten nicht geladen werden.");
-      });
-    } else {
+      if (session?.user) {
+        loadAdminBootstrap().catch((error) => {
+          setEditorStatusMessage(error.message || "Admin-Daten konnten nicht geladen werden.");
+        });
+      }
+    })
+    .catch((error) => {
+      editorState.session = null;
       updateEditorAuthUi();
-    }
-  } catch (error) {
-    editorState.session = null;
-    updateEditorAuthUi();
-    loginStatus.textContent = error.message;
-  }
+      loginStatus.textContent = error.message;
+    });
 
   enableButton.addEventListener("click", () => {
     editorState.active = !editorState.active;
@@ -3245,10 +3338,6 @@ const initPublicEditor = async () => {
     }
     updatePitchDetailEditorUi();
   });
-
-  initOverviewCardLinks();
-  initParallaxBanners();
-  initPageReadyState();
 
   saveButton.addEventListener("click", saveCurrentPage);
 
@@ -3380,6 +3469,10 @@ const initPublicEditor = async () => {
 
 initLanguageSwitch();
 applyLanguageState();
+initOverviewCardLinks();
+initParallaxBanners();
+initPageReadyState();
+initSpeculativeLoading();
 
 if (year) {
   year.textContent = new Date().getFullYear();
@@ -3391,11 +3484,27 @@ if (navToggle && nav) {
     navToggle.setAttribute("aria-expanded", String(isOpen));
   });
 
-  nav.querySelectorAll("a").forEach((link) => {
-    link.addEventListener("click", () => {
+  const closeNav = () => {
+    if (nav.classList.contains("is-open")) {
       nav.classList.remove("is-open");
       navToggle.setAttribute("aria-expanded", "false");
-    });
+    }
+  };
+
+  nav.querySelectorAll("a").forEach((link) => {
+    link.addEventListener("click", closeNav);
+  });
+
+  document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape") {
+      closeNav();
+    }
+  });
+
+  document.addEventListener("click", (event) => {
+    if (!event.target.closest(".site-header")) {
+      closeNav();
+    }
   });
 }
 
@@ -3433,7 +3542,7 @@ const init = async () => {
   });
 
   document.addEventListener("keydown", (event) => {
-    if (event.key === "Escape" && !pitchDetailModal.hidden) {
+    if (event.key === "Escape" && pitchDetailModal && !pitchDetailModal.hidden) {
       closePitchDetail();
     }
   });
@@ -3449,15 +3558,23 @@ const init = async () => {
     window.clearInterval(liveRefreshTimer);
   }
 
-  liveRefreshTimer = window.setInterval(() => {
-    runLiveRefresh().catch(() => {});
-  }, 3000);
+  // Live-Verfügbarkeit nur auf Seiten, die sie anzeigen (Buchen, Lageplan).
+  // Der Server cached die Belegung 10 s, häufigeres Abfragen bringt nichts.
+  const pageShowsAvailability = Boolean(
+    document.querySelector(".availability-zone-count, [data-zone-count], #pitch-detail-modal, #booking-form"),
+  );
 
-  document.addEventListener("visibilitychange", () => {
-    if (document.visibilityState === "visible") {
+  if (pageShowsAvailability) {
+    liveRefreshTimer = window.setInterval(() => {
       runLiveRefresh().catch(() => {});
-    }
-  });
+    }, LIVE_REFRESH_INTERVAL_MS);
+
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "visible") {
+        runLiveRefresh().catch(() => {});
+      }
+    });
+  }
 
   const triggerAvailabilityRefresh = async () => {
     syncAvailabilityDatesToForm();
@@ -3505,7 +3622,7 @@ const init = async () => {
       bookingSubmitButton.disabled = false;
     };
 
-    childrenAgeInput.addEventListener("blur", () => {
+    childrenAgeInput?.addEventListener("blur", () => {
       const normalized = normalizeChildAges(childrenAgeInput.value);
       if (normalized) {
         childrenAgeInput.value = normalized;
@@ -3553,22 +3670,22 @@ const init = async () => {
       const hasMissingField = requiredValues.some((value) => !String(value || "").trim());
 
       if (hasMissingField) {
-        formStatus.textContent = "Bitte alle Pflichtfelder ausfüllen, damit die Anfrage vorbereitet werden kann.";
+        formStatus.textContent = t("Bitte alle Pflichtfelder ausfüllen, damit die Anfrage vorbereitet werden kann.", "Please fill in all required fields so the request can be prepared.");
         return;
       }
 
       if (pitchTypes.length === 0) {
-        formStatus.textContent = "Bitte mindestens eine Platzart auswählen.";
+        formStatus.textContent = t("Bitte mindestens eine Platzart auswählen.", "Please choose at least one pitch type.");
         return;
       }
 
       if (children > 0 && !String(data.get("childrenAge") || "").trim()) {
-        formStatus.textContent = "Bitte das Alter der Kinder angeben.";
+        formStatus.textContent = t("Bitte das Alter der Kinder angeben.", "Please enter the children's ages.");
         return;
       }
 
       try {
-        formStatus.textContent = "Anfrage wird gespeichert...";
+        formStatus.textContent = t("Anfrage wird gesendet …", "Sending request …");
         setSubmitButtonLoading(bookingSubmitButton, true);
         await submitBooking();
         bookingForm.reset();
@@ -3583,7 +3700,7 @@ const init = async () => {
           preferredPitchInput.value = "";
         }
         if (pitchSelectionStatus) {
-          pitchSelectionStatus.textContent = "Noch kein Wunschstellplatz ausgewählt.";
+          pitchSelectionStatus.textContent = t("Noch kein Wunschstellplatz ausgewählt.", "No preferred pitch selected yet.");
         }
         document.querySelectorAll(".pitch-button.is-selected").forEach((button) => {
           button.classList.remove("is-selected");
@@ -3592,12 +3709,12 @@ const init = async () => {
         updateBookingEstimate();
         refreshPublicData().catch(() => {});
         if (bookingSubmitButton) {
-          bookingSubmitButton.textContent = "Anfrage gesendet";
+          bookingSubmitButton.textContent = t("Anfrage gesendet", "Request sent");
           bookingSubmitButton.classList.add("is-success");
           bookingSubmitButton.dataset.loading = "false";
           bookingSubmitButton.disabled = false;
         }
-        formStatus.textContent = "Die Anfrage wurde erfolgreich gespeichert.";
+        formStatus.textContent = t("Danke! Ihre Anfrage ist bei uns eingegangen.", "Thank you! We have received your request.");
       } catch (error) {
         formStatus.textContent = error.message;
         setSubmitButtonLoading(bookingSubmitButton, false);
@@ -3643,22 +3760,22 @@ const init = async () => {
       const hasMissingField = requiredValues.some((value) => !String(value || "").trim());
 
       if (hasMissingField) {
-        contactFormStatus.textContent = "Bitte alle Pflichtfelder ausfüllen.";
+        contactFormStatus.textContent = t("Bitte alle Pflichtfelder ausfüllen.", "Please fill in all required fields.");
         return;
       }
 
       try {
-        contactFormStatus.textContent = "Nachricht wird gespeichert...";
+        contactFormStatus.textContent = t("Nachricht wird gesendet …", "Sending message …");
         setSubmitButtonLoading(contactSubmitButton, true);
         await submitContactRequest();
         contactForm.reset();
         if (contactSubmitButton) {
-          contactSubmitButton.textContent = "Anfrage gesendet";
+          contactSubmitButton.textContent = t("Nachricht gesendet", "Message sent");
           contactSubmitButton.classList.add("is-success");
           contactSubmitButton.dataset.loading = "false";
           contactSubmitButton.disabled = false;
         }
-        contactFormStatus.textContent = "Die Nachricht wurde erfolgreich gespeichert.";
+        contactFormStatus.textContent = t("Danke! Ihre Nachricht ist bei uns eingegangen.", "Thank you! We have received your message.");
       } catch (error) {
         contactFormStatus.textContent = error.message;
         setSubmitButtonLoading(contactSubmitButton, false);
