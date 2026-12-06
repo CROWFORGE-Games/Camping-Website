@@ -907,7 +907,7 @@ const renderSitePlan = () => {
         freeCountLabel.textContent =
           freeCount === 0
             ? t("Keine freien Plätze", "No free pitches")
-            : `${t("Still", "Still")} ${freeCount} ${t("freie", "free")} ${freeCount === 1 ? t("Platz", "pitch") : t("Plätze", "pitches")}`;
+            : `${t("Noch", "Still")} ${freeCount} ${t("freie", "free")} ${freeCount === 1 ? t("Platz", "pitch") : t("Plätze", "pitches")}`;
       }
     }
 
@@ -1499,10 +1499,14 @@ const applyTextTranslation = (selector, value) => {
   });
 };
 
+// Dataset-Keys dürfen keinen Bindestrich + Kleinbuchstaben enthalten (z. B. aria-label)
+const i18nAttrKey = (attribute) =>
+  `i18nOriginalAttr${String(attribute).replace(/-([a-z])/g, (_m, c) => c.toUpperCase())}`;
+
 const applyAttributeTranslation = (selector, attribute, value) => {
   const elements = document.querySelectorAll(selector);
   elements.forEach((element) => {
-    const datasetKey = `i18nOriginalAttr${attribute}`;
+    const datasetKey = i18nAttrKey(attribute);
     if (!element.dataset[datasetKey]) {
       element.dataset[datasetKey] = element.getAttribute(attribute) || "";
     }
@@ -1554,7 +1558,7 @@ const applyExactTextTranslations = () => {
       if (!currentValue) {
         return;
       }
-      const datasetKey = `i18nOriginalAttr${attribute}`;
+      const datasetKey = i18nAttrKey(attribute);
       if (!element.dataset[datasetKey]) {
         element.dataset[datasetKey] = currentValue;
       }
@@ -2449,14 +2453,11 @@ const renderContactRequests = () => {
 
       try {
         if (pendingAction === "confirm" && requestType === "booking") {
-          const result = await publicApi(`/api/admin/inquiries/booking/${id}/confirm`, {
+          await publicApi(`/api/admin/inquiries/booking/${id}/confirm`, {
             method: "POST",
             body: JSON.stringify({ message }),
           });
           refreshPublicData({ showLoading: false }).catch(() => {});
-          if (result && result.spotsWarning) {
-            setEditorStatusMessage(`Buchung bestätigt. Sheets-Warnung: ${result.spotsWarning}`);
-          }
         } else {
           await publicApi(`/api/admin/inquiries/${requestType}/${id}/reply`, {
             method: "POST",

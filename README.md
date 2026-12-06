@@ -87,7 +87,7 @@ Wichtig:
 ## Datenhaltung: Firestore
 
 Alle Daten (Anfragen, Preise, Stellplätze, Einstellungen, Seiteninhalte, Push-Abos) liegen in
-Firestore, gemeinsam mit der Camping-App. Datenmodell, Migration aus dem alten Google Sheet und
+Firestore, gemeinsam mit der Camping-App. Datenmodell und
 Emulator-Setup: siehe `docs/FIRESTORE.md` im Repo **Camping-App**.
 
 Wenn `Resend` konfiguriert ist, wird zusätzlich eine E-Mail mit Anfrageart und Formulardaten versendet.

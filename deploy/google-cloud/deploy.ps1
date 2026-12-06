@@ -88,4 +88,3 @@ if ($LASTEXITCODE -ne 0) {
   throw "gcloud run deploy fehlgeschlagen (Exit-Code $LASTEXITCODE)."
 }
 Write-Host "Deployment abgeschlossen."
-Write-Host "Alte Variablen (GOOGLE_APPS_SCRIPT_*, DATA_DIR) werden nicht mehr genutzt und koennen spaeter entfernt werden."
