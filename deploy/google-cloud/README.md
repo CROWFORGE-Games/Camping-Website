@@ -1,97 +1,51 @@
 # Google Cloud Run Deployment
 
-Diese Website laeuft auf Google Cloud am sinnvollsten als einzelner Cloud-Run-Service mit persistentem Cloud-Storage-Mount.
+Die Website läuft als Cloud-Run-Service. Daten liegen in **Firestore** (gemeinsam mit der
+Camping-App), Logins in **Firebase Authentication**, Bild-Uploads im Cloud-Storage-Bucket unter
+`uploads/`. Der Service ist zustandslos: kein Volume-Mount, kein `max-instances=1` mehr.
 
-Warum genau so:
+## Voraussetzungen
 
-- die App speichert Buchungen, Preise, Einstellungen und Benutzer in `data/store.json`
-- hochgeladene Bilder landen in `uploads/`
-- der aktuelle Session-Store ist in-memory
+- Firestore-Datenbank und Firebase Authentication (E-Mail/Passwort) im Projekt aktiv
+- Admin angelegt (`npm run create-admin` im Repo Camping-App)
+- Daten migriert (siehe `docs/FIRESTORE.md` im Repo Camping-App)
+- `gcloud` mit eigenem Login – es werden keine Service-Account-Keys benötigt
 
-Darum sollte der erste produktive Stand so ausgerollt werden:
-
-- `Cloud Run`
-- `Cloud Storage` als gemountetes Volume fuer `data/` und `uploads/`
-- `max-instances=1`
-- `concurrency=1`
-
-So vermeidest du Datenkonflikte mit der dateibasierten Speicherung.
-
-## Welche Variablen du setzen musst
-
-Pflicht:
-
-- `SESSION_SECRET`
-- `ADMIN_PASSWORD`
-- `ADMIN_EMAIL`
-
-Empfohlen:
-
-- `BOOKING_RECIPIENT_EMAIL`
-- `BOOKING_PHONE`
-- `GOOGLE_APPS_SCRIPT_ENABLED=true`
-- `GOOGLE_APPS_SCRIPT_WEBHOOK_URL`
-- `GOOGLE_APPS_SCRIPT_TOKEN`
-- `GOOGLE_APPS_SCRIPT_BOOKINGS_SHEET=Buchungen`
-- `GOOGLE_APPS_SCRIPT_CONTACT_SHEET=Anfragen`
-- `GOOGLE_APPS_SCRIPT_SPOTS_SHEET=Spots`
-- `TRUST_PROXY=1`
-- `SESSION_COOKIE_SECURE=true`
-- `DATA_DIR=/mnt/state/data`
-- `UPLOADS_DIR=/mnt/state/uploads`
-
-Hinweis:
-
-- `PORT` wird von Cloud Run gesetzt und muss dort nicht manuell gepflegt werden.
-- Werte wie `BOOKING_RECIPIENT_EMAIL` und `BOOKING_PHONE` dienen als Startwerte fuer die erste Initialisierung.
-- Danach werden Aenderungen aus der Admin-Oberflaeche im persistenten Store gespeichert.
-- Das Apps Script muss als Web App deployed sein.
-- Wenn du ein Token setzt, muss dasselbe Token auch im Apps Script hinterlegt werden.
-
-## Schnellstart
-
-1. Google Cloud CLI installieren und anmelden
-2. Beispielwerte in `cloudrun.env.yaml.example` anpassen
-3. Starke Secrets festlegen
-4. Deploy-Skript starten
-
-Beispiel:
+## Deploy
 
 ```powershell
 .\deploy\google-cloud\deploy.ps1 `
   -ProjectId "DEIN_GCP_PROJEKT" `
   -Region "europe-west3" `
   -ServiceName "camping-website" `
-  -BucketName "dein-camping-website-state" `
+  -BucketName "dein-bestehender-state-bucket" `
+  -FirestoreDatabaseId "deine-datenbank" `
+  -FirebaseWebApiKey "AIza..." `
   -AdminEmail "admin@deinedomain.at" `
-  -BookingRecipientEmail "info@hiasenhof-thiersee.at" `
-  -BookingPhone "+43 664 885 305 24" `
-  -SessionSecret "HIER_EIN_LANGES_ZUFAELLIGES_SECRET" `
-  -AdminPassword "HIER_EIN_STARKES_ADMIN_PASSWORT"
+  -ResendFromEmail "noreply@deinedomain.at" `
+  -ResendApiKeySecret "resend-api-key"
 ```
 
-## Was das Skript erledigt
+Das Skript
 
-- benoetigte Google APIs aktivieren
-- Service Account anlegen
-- Cloud-Storage-Bucket anlegen
-- Bucket-Berechtigung fuer Cloud Run setzen
-- Secrets in Secret Manager anlegen
-- Secret-Zugriff fuer Cloud Run setzen
-- Cloud Run Service aus dem aktuellen Projekt deployen
-- Cloud-Storage-Volume nach `/mnt/state` mounten
+- aktiviert die nötigen APIs,
+- gibt dem Service Account `roles/datastore.user`, `roles/firebaseauth.admin` und
+  `roles/storage.objectAdmin` auf den Bucket,
+- deployt ohne Volume-Mount und entfernt die alten Secrets `SESSION_SECRET`, `ADMIN_PASSWORD`
+  und `GOOGLE_APPS_SCRIPT_TOKEN` aus der Service-Konfiguration.
 
-## Wichtige Architektur-Hinweise
+Den bisherigen State-Bucket weiterzuverwenden ist gewollt: bereits hochgeladene Bilder liegen dort
+schon unter `uploads/` und bleiben unter denselben URLs erreichbar.
 
-- Die aktuelle App ist nicht fuer horizontale Skalierung gebaut.
-- Mit `max-instances=1` und `concurrency=1` bleibt sie stabil.
-- Wenn spaeter mehrere Instanzen noetig sind, sollten `data/store.json` und Sessions auf Firestore, Cloud SQL oder Redis umgebaut werden.
+## Variablen
 
-## Nach dem Deploy
-
-1. Website aufrufen
-2. Admin-Login testen
-3. Kontaktformular und Buchungsformular pruefen
-4. Testbuchung absenden
-5. Testbild hochladen
-6. Danach optional eigene Domain an Cloud Run binden
+| Variable | Zweck |
+|---|---|
+| `FIREBASE_PROJECT_ID` | GCP-/Firebase-Projekt |
+| `FIRESTORE_DATABASE_ID` | eigene Datenbank-ID, leer = `(default)` |
+| `FIREBASE_WEB_API_KEY` | für den Passwort-Login (kein Secret) |
+| `STORAGE_BUCKET` | Bucket für Uploads |
+| `ADMIN_EMAIL` | Login mit „admin“ → diese Adresse |
+| `SESSION_DAYS` | Gültigkeit der Login-Session (1–14, Standard 7) |
+| `RESEND_API_KEY` / `RESEND_FROM_EMAIL` / `RESEND_FROM_NAME` | E-Mail-Versand |
+| `TRUST_PROXY=1`, `SESSION_COOKIE_SECURE=true` | hinter Cloud Run |
