@@ -155,6 +155,16 @@
                 <label><span>Telefon</span><input type="text" name="bookingPhone" /></label>
                 <label><span>Buchungs-E-Mail</span><input type="email" name="bookingRecipientEmail" /></label>
               </div>
+              <h2>Bestätigungsmail an Gäste</h2>
+              <p class="muted">Geht automatisch an jeden, der auf der Website eine Anfrage sendet, in der Sprache des Formulars.
+                Platzhalter: <span id="guest-mail-placeholders"></span>. Leeres Feld = Standardtext.</p>
+              <div class="grid-two">
+                <label><span>Betreff (Deutsch)</span><input type="text" name="guestMailSubjectDe" maxlength="200" /></label>
+                <label><span>Betreff (Englisch)</span><input type="text" name="guestMailSubjectEn" maxlength="200" /></label>
+                <label><span>Text (Deutsch)</span><textarea name="guestMailTextDe" rows="14" maxlength="5000"></textarea></label>
+                <label><span>Text (Englisch)</span><textarea name="guestMailTextEn" rows="14" maxlength="5000"></textarea></label>
+              </div>
+              <button type="button" class="secondary" id="guest-mail-reset">Standardtext einsetzen</button>
               <button type="submit">Einstellungen speichern</button>
               <p class="status" id="settings-status"></p>
             </form>
