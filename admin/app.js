@@ -334,11 +334,18 @@ const renderUsers = () => {
     .join("");
 };
 
+const GUEST_MAIL_FIELDS = ["guestMailSubjectDe", "guestMailTextDe", "guestMailSubjectEn", "guestMailTextEn"];
+
 const renderSettings = () => {
   const settings = state.bootstrap.settings;
   settingsForm.siteName.value = settings.siteName || "";
   settingsForm.bookingPhone.value = settings.bookingPhone || "";
   settingsForm.bookingRecipientEmail.value = settings.bookingRecipientEmail || "";
+  GUEST_MAIL_FIELDS.forEach((key) => {
+    settingsForm[key].value = settings[key] || "";
+  });
+  const placeholders = document.querySelector("#guest-mail-placeholders");
+  if (placeholders) placeholders.textContent = (state.bootstrap.guestMailPlaceholders || []).join(", ");
 };
 
 // ─── Website-Inhalte (strukturiert: nur Abweichungen von der Vorlage) ─────────
@@ -588,6 +595,14 @@ document.querySelector("#save-content").addEventListener("click", async () => {
   }
 });
 
+document.querySelector("#guest-mail-reset")?.addEventListener("click", () => {
+  const defaults = state.bootstrap?.guestMailDefaults || {};
+  GUEST_MAIL_FIELDS.forEach((key) => {
+    settingsForm[key].value = defaults[key] || "";
+  });
+  settingsStatus.textContent = "Standardtext eingesetzt – zum Übernehmen speichern.";
+});
+
 settingsForm.addEventListener("submit", async (event) => {
   event.preventDefault();
   settingsStatus.textContent = "";
@@ -599,6 +614,7 @@ settingsForm.addEventListener("submit", async (event) => {
       siteName: formData.get("siteName"),
       bookingPhone: formData.get("bookingPhone"),
       bookingRecipientEmail: formData.get("bookingRecipientEmail"),
+      ...Object.fromEntries(GUEST_MAIL_FIELDS.map((key) => [key, formData.get(key) || ""])),
     }),
   });
 

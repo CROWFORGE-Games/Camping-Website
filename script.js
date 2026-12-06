@@ -1613,6 +1613,7 @@ const submitBooking = async () => {
     estimatedTotal: data.get("estimatedTotal"),
     message: data.get("message"),
     website: data.get("website") || "",
+    lang: currentLanguage,
   };
 
   const response = await fetch("/api/public/bookings", {
@@ -1643,6 +1644,7 @@ const submitContactRequest = async () => {
     subject: data.get("subject"),
     message: data.get("message"),
     website: data.get("website") || "",
+    lang: currentLanguage,
   };
 
   const response = await fetch("/api/public/contact", {

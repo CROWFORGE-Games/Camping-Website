@@ -95,7 +95,7 @@ Mails gehen per SMTP über das Postfach des Campingplatzes beim Hoster (`lib/mai
 Bei jeder Website-Anfrage:
 
 - Benachrichtigung an `bookingRecipientEmail` (Einstellungen), „Antworten“ geht direkt an den Gast
-- Eingangsbestätigung an den Gast, „Antworten“ geht an `bookingRecipientEmail`
+- Eingangsbestätigung an den Gast, „Antworten“ geht an `bookingRecipientEmail`. Betreff/Text (DE/EN, Platzhalter) in den Einstellungen von App und Admin, Standard in `lib/guest-mail.js` (in beiden Repos identisch)
 - Ergebnis steht an der Anfrage (`mail.notify`, `mail.guest`: `sent` | `failed` | `disabled`) und wird in der App angezeigt
 
 Variablen: `SMTP_HOST`, `SMTP_PORT` (465 SSL / 587 STARTTLS), `SMTP_USER`, `SMTP_PASS` (Secret),
