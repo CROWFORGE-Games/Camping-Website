@@ -43,7 +43,9 @@ const api = async (url, options = {}) => {
   const data = isJson ? await response.json() : null;
 
   if (!response.ok) {
-    throw new Error((data && data.error) || "Anfrage fehlgeschlagen.");
+    const error = new Error((data && data.error) || "Anfrage fehlgeschlagen.");
+    error.status = response.status;
+    throw error;
   }
 
   return data;
@@ -259,7 +261,14 @@ const renderBookings = () => {
 
       try {
         if (action === 'confirm') {
-          await api(`/api/admin/inquiries/booking/${id}/confirm`, { method: 'POST', body: JSON.stringify({ message }) });
+          const confirmBooking = (force = false) =>
+            api(`/api/admin/inquiries/booking/${id}/confirm`, { method: 'POST', body: JSON.stringify({ message, force }) });
+          try {
+            await confirmBooking();
+          } catch (err) {
+            if (err.status !== 409 || !confirm(`${err.message}\n\nTrotzdem bestätigen?`)) throw err;
+            await confirmBooking(true);
+          }
         } else {
           await api(`/api/admin/inquiries/booking/${id}/reply`, { method: 'POST', body: JSON.stringify({ message }) });
           if (action === 'cancel') {

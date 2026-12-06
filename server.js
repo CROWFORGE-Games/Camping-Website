@@ -352,16 +352,24 @@ const loadOccupancyEvents = async () => {
   const events = [];
   guests.forEach((guest) => {
     events.push({
+      source: "guest",
+      id: guest.id,
+      bookingId: guest.bookingId || "",
+      name: guest.name || "",
       zone: normalizePitchZone(guest.stellplatzZone || guest.stellplatz),
       number: Number(guest.stellplatznummer || 0),
       status: "occupied",
       from: guest.arrival,
-      to: guest.departure,
+      // Ohne Abreisedatum gilt der Platz bis zum Check-out als belegt
+      to: guest.departure || "9999-12-31",
     });
   });
   bookings.forEach((booking) => {
     const preferred = parsePreferredPitch(booking.preferredPitch);
     events.push({
+      source: "booking",
+      id: booking.id,
+      name: booking.name || "",
       zone: normalizePitchZone(booking.preferredPitchZone || preferred.label),
       number: Number(booking.preferredPitchNumber || preferred.number || 0),
       status: "reserved",
@@ -371,6 +379,9 @@ const loadOccupancyEvents = async () => {
   });
   blocks.forEach((block) => {
     events.push({
+      source: "block",
+      id: block.id,
+      name: block.note || block.reason || "Sperre",
       zone: normalizePitchZone(block.zone),
       number: Number(block.number || 0),
       status: parsePitchStatus(block.status),
@@ -380,6 +391,37 @@ const loadOccupancyEvents = async () => {
   });
   return events.filter((event) => event.zone && event.number);
 };
+
+// Überschneidungen für einen konkreten Stellplatz im Zeitraum finden
+// (Gäste, bestätigte Buchungen, Sperren, Grundstatus). excludeInquiryId: die
+// Anfrage selbst bzw. ein Gast, der aus ihr eingecheckt wurde.
+const findPitchConflicts = async ({ zone, number, arrival, departure, excludeInquiryId = "" }) => {
+  const key = `${normalizePitchZone(zone)}:${Number(number)}`;
+  const conflicts = [];
+  const pitches = await loadPitches();
+  const pitch = pitches.find((entry) => `${normalizePitchZone(entry.zone)}:${Number(entry.number)}` === key);
+  if (pitch && (!pitch.active || pitch.status !== "free")) {
+    conflicts.push({ source: "pitch", name: pitch.active ? `Grundstatus ${pitch.status}` : "Stellplatz inaktiv" });
+  }
+  const events = await loadOccupancyEvents();
+  events
+    .filter((event) => `${event.zone}:${event.number}` === key)
+    .filter((event) => !excludeInquiryId || (event.id !== excludeInquiryId && event.bookingId !== excludeInquiryId))
+    .filter((event) => event.status !== "free")
+    .filter((event) => rangesOverlap(arrival, departure, event.from, event.to))
+    .forEach((event) => conflicts.push(event));
+  return conflicts;
+};
+
+const describeConflicts = (conflicts) =>
+  conflicts
+    .map((c) => {
+      if (c.source === "guest") return `Gast ${c.name} (${formatDateOnlyForDisplay(c.from)}–${formatDateOnlyForDisplay(c.to)})`;
+      if (c.source === "booking") return `Buchung ${c.name} (${formatDateOnlyForDisplay(c.from)}–${formatDateOnlyForDisplay(c.to)})`;
+      if (c.source === "block") return `Sperre (${formatDateOnlyForDisplay(c.from)}–${formatDateOnlyForDisplay(c.to)})`;
+      return c.name;
+    })
+    .join(", ");
 
 const resolvePitchAvailability = async (pitches, selectedRange = {}) => {
   if (!hasValidSelectedRange(selectedRange.arrival, selectedRange.departure)) {
@@ -865,6 +907,20 @@ app.get("/uploads/:file", asyncRoute(async (req, res) => {
     .pipe(res);
 }));
 
+const todayInVienna = () => new Date().toLocaleDateString("sv-SE", { timeZone: DISPLAY_TIME_ZONE });
+const MAX_STAY_NIGHTS = 120;
+
+const validateBooking = (booking) => {
+  if (!isValidEmail(booking.email)) return "Bitte eine gültige E-Mail-Adresse angeben.";
+  if (!hasValidSelectedRange(booking.arrival, booking.departure)) return "Die Abreise muss nach der Anreise liegen.";
+  if (booking.arrival < todayInVienna()) return "Die Anreise darf nicht in der Vergangenheit liegen.";
+  const nights = Math.round((new Date(`${booking.departure}T00:00:00Z`) - new Date(`${booking.arrival}T00:00:00Z`)) / 86400000);
+  if (nights > MAX_STAY_NIGHTS) return `Online-Anfragen sind für maximal ${MAX_STAY_NIGHTS} Nächte möglich. Bitte kontaktieren Sie uns direkt.`;
+  if (!Number.isFinite(booking.adults) || booking.adults < 1 || booking.adults > 50) return "Bitte mindestens einen Erwachsenen angeben.";
+  if (!Number.isFinite(booking.children) || booking.children < 0 || booking.children > 50) return "Ungültige Anzahl Kinder.";
+  return "";
+};
+
 // ─── Öffentliche API ─────────────────────────────────────────────────────────
 
 app.get("/api/public/bootstrap", asyncRoute(async (req, res) => {
@@ -930,9 +986,29 @@ app.post("/api/public/bookings", rateLimit(10), asyncRoute(async (req, res) => {
     return;
   }
 
-  if (!isValidEmail(booking.email)) {
-    res.status(400).json({ error: "Bitte eine gültige E-Mail-Adresse angeben." });
+  const validationError = validateBooking(booking);
+  if (validationError) {
+    res.status(400).json({ error: validationError });
     return;
+  }
+
+  // Konkreter Wunschplatz: serverseitig prüfen, ob er im Zeitraum noch frei ist
+  // (die Anzeige im Browser kann veraltet sein).
+  if (booking.preferredPitchZone && booking.preferredPitchNumber) {
+    try {
+      const conflicts = await findPitchConflicts({
+        zone: booking.preferredPitchZone,
+        number: booking.preferredPitchNumber,
+        arrival: booking.arrival,
+        departure: booking.departure,
+      });
+      if (conflicts.length > 0) {
+        res.status(409).json({ error: "Der gewählte Stellplatz ist in diesem Zeitraum leider nicht mehr frei. Bitte einen anderen Platz wählen." });
+        return;
+      }
+    } catch (error) {
+      console.error("Verfügbarkeit konnte nicht geprüft werden.", error);
+    }
   }
 
   await repo.createInquiry(booking);
@@ -1093,17 +1169,28 @@ app.put("/api/admin/settings", requireAuth, asyncRoute(async (req, res) => {
 
 app.put("/api/admin/prices", requireAuth, asyncRoute(async (req, res) => {
   const incoming = Array.isArray((req.body || {}).prices) ? req.body.prices : [];
+  // Nicht mitgeschickte Felder (z. B. aus der /admin-Tabelle) vom bestehenden
+  // Preis übernehmen, sonst verschwinden die Fahrzeug-Optionen im Buchungsformular.
+  const existingByKey = new Map((await loadPrices()).map((price) => [price.key, price]));
   const seen = new Set();
   const prices = incoming
-    .map((price) => ({
-      key: String(price.key || crypto.randomUUID()).replace(/\//g, "-").slice(0, 100),
-      label: String(price.label || "").trim(),
-      amount: Number(price.amount || 0),
-      category: String(price.category || "misc"),
-      unit: String(price.unit || "night"),
-      bookingOption: Boolean(price.bookingOption),
-      selectionValue: String(price.selectionValue || price.label || price.key || "").trim(),
-    }))
+    .map((price) => {
+      const key = String(price.key || crypto.randomUUID()).replace(/\//g, "-").slice(0, 100);
+      const existing = existingByKey.get(key) || {};
+      const label = String(price.label || "").trim();
+      const bookingOption = typeof price.bookingOption === "boolean"
+        ? price.bookingOption
+        : typeof existing.bookingOption === "boolean" ? existing.bookingOption : false;
+      return {
+        key,
+        label,
+        amount: Number.isFinite(Number(price.amount)) ? Number(price.amount) : 0,
+        category: String(price.category || existing.category || "misc"),
+        unit: String(price.unit || existing.unit || "night"),
+        bookingOption,
+        selectionValue: String(price.selectionValue || existing.selectionValue || label || key).trim(),
+      };
+    })
     .filter((price) => {
       if (!price.label || seen.has(price.key)) return false;
       seen.add(price.key);
@@ -1267,6 +1354,27 @@ app.post("/api/admin/inquiries/booking/:id/confirm", requireAuth, asyncRoute(asy
   if (!normalizeDateOnly(source.arrival) || !normalizeDateOnly(source.departure)) {
     res.status(400).json({ error: "Für die Buchungsbestätigung werden An- und Abreisedatum benötigt." });
     return;
+  }
+
+  if (!message) {
+    res.status(400).json({ error: "Bitte eine Nachricht eingeben." });
+    return;
+  }
+
+  // Doppelbuchung verhindern: Platz im Zeitraum schon belegt/reserviert/gesperrt?
+  // Mit force=true kann bewusst trotzdem bestätigt werden.
+  if (!(req.body || {}).force) {
+    const conflicts = await findPitchConflicts({
+      zone: zoneLabel,
+      number: pitchNumber,
+      arrival: source.arrival,
+      departure: source.departure,
+      excludeInquiryId: source.id,
+    });
+    if (conflicts.length > 0) {
+      res.status(409).json({ error: `Stellplatz im Zeitraum bereits vergeben: ${describeConflicts(conflicts)}.`, conflict: true });
+      return;
+    }
   }
 
   // Kritisch: E-Mail muss erfolgreich versendet werden

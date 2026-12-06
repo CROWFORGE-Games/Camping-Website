@@ -1617,10 +1617,12 @@ const submitBooking = async () => {
     body: JSON.stringify(payload),
   });
 
-  const result = await response.json();
+  const result = await response.json().catch(() => ({}));
 
   if (!response.ok) {
-    throw new Error(result.error || "Die Anfrage konnte nicht gesendet werden.");
+    const error = new Error(result.error || "Die Anfrage konnte nicht gesendet werden.");
+    error.status = response.status;
+    throw error;
   }
 
   return result;
@@ -1645,7 +1647,7 @@ const submitContactRequest = async () => {
     body: JSON.stringify(payload),
   });
 
-  const result = await response.json();
+  const result = await response.json().catch(() => ({}));
 
   if (!response.ok) {
     throw new Error(result.error || "Die Nachricht konnte nicht gesendet werden.");
@@ -1672,7 +1674,9 @@ const publicApi = async (url, options = {}) => {
   const data = isJson ? await response.json() : null;
 
   if (!response.ok) {
-    throw new Error((data && data.error) || "Anfrage fehlgeschlagen.");
+    const error = new Error((data && data.error) || "Anfrage fehlgeschlagen.");
+    error.status = response.status;
+    throw error;
   }
 
   return data;
@@ -2759,7 +2763,9 @@ const savePublicPrices = async () => {
       category: row.dataset.priceCategory || "misc",
       unit: row.dataset.priceUnit || "night",
       bookingOption: Boolean(bookingOptionToggle?.checked),
-      selectionValue: label || key,
+      // Bestehenden Auswahlwert behalten: bereits gespeicherte Anfragen und
+      // Preiszuordnung hängen daran. Nur neue Preise bekommen das Label.
+      selectionValue: row.dataset.priceSelectionValue || label || key,
     };
   });
   const result = await publicApi("/api/admin/prices", {
@@ -2953,10 +2959,17 @@ const renderContactRequests = () => {
 
       try {
         if (pendingAction === "confirm" && requestType === "booking") {
-          await publicApi(`/api/admin/inquiries/booking/${id}/confirm`, {
-            method: "POST",
-            body: JSON.stringify({ message }),
-          });
+          const confirmBooking = (force = false) =>
+            publicApi(`/api/admin/inquiries/booking/${id}/confirm`, {
+              method: "POST",
+              body: JSON.stringify({ message, force }),
+            });
+          try {
+            await confirmBooking();
+          } catch (error) {
+            if (error.status !== 409 || !window.confirm(`${error.message}\n\nTrotzdem bestätigen?`)) throw error;
+            await confirmBooking(true);
+          }
           refreshPublicData({ showLoading: false }).catch(() => {});
         } else {
           await publicApi(`/api/admin/inquiries/${requestType}/${id}/reply`, {
@@ -3644,6 +3657,12 @@ const init = async () => {
     await refreshPublicData();
   };
 
+  // Keine Anreise in der Vergangenheit auswählbar (Server prüft zusätzlich)
+  const todayLocal = new Date().toLocaleDateString("sv-SE", { timeZone: "Europe/Vienna" });
+  [availabilityArrivalInput, availabilityDepartureInput, bookingForm?.elements?.arrival, bookingForm?.elements?.departure]
+    .filter(Boolean)
+    .forEach((input) => input.setAttribute("min", todayLocal));
+
   [availabilityArrivalInput, availabilityDepartureInput].forEach((input) => {
     input?.addEventListener("change", () => {
       triggerAvailabilityRefresh().catch(() => {});
@@ -3780,6 +3799,8 @@ const init = async () => {
       } catch (error) {
         formStatus.textContent = error.message;
         setSubmitButtonLoading(bookingSubmitButton, false);
+        // Platz inzwischen vergeben → Verfügbarkeit neu laden, Auswahl wird zurückgesetzt
+        if (error.status === 409) refreshPublicData({ showLoading: false }).catch(() => {});
       }
     });
   }
