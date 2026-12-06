@@ -19,6 +19,19 @@ const repo = require("./lib/repo");
 const mailer = require("./lib/mailer");
 const authService = require("./lib/auth");
 const content = require("./lib/content");
+const Pricing = require("./lib/pricing");
+
+// Extras aus dem Formular: { key: Anzahl }, nur bekannte Schlüsselzeichen, 0–20.
+function normalizeExtras(value) {
+  const out = {};
+  if (!value || typeof value !== "object" || Array.isArray(value)) return out;
+  for (const [key, raw] of Object.entries(value).slice(0, 30)) {
+    const cleanKey = String(key).trim().slice(0, 60);
+    const qty = Math.max(0, Math.min(20, Math.floor(Number(raw) || 0)));
+    if (cleanKey && /^[\w\-äöüÄÖÜß ]+$/.test(cleanKey) && qty > 0) out[cleanKey] = qty;
+  }
+  return out;
+}
 const { bucket, projectId, databaseId } = require("./lib/firebase");
 
 const ROOT_DIR = __dirname;
@@ -351,7 +364,8 @@ const loadOccupancyEvents = async () => {
     repo.listBlocks(),
   ]);
   const events = [];
-  guests.forEach((guest) => {
+  // Ausgecheckte Gäste (Historie) belegen keinen Platz mehr
+  guests.filter((guest) => guest.status !== "checkedOut").forEach((guest) => {
     events.push({
       source: "guest",
       id: guest.id,
@@ -531,7 +545,8 @@ const formatEuro = (amount) =>
   `€&nbsp;${Number(amount || 0).toLocaleString("de-AT", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
 // Preisliste serverseitig, damit sie sofort (ohne JS) stimmt.
-const renderPriceRows = (prices, lang) => prices
+const renderPriceRows = (prices, lang) => Pricing.normalizePrices(prices)
+  .filter((price) => price.active)
   .map((price) => `
         <div class="pricing-row">
           <span>${escapeHtml(lang === "en" && price.labelEn ? price.labelEn : price.label)}</span>
@@ -636,6 +651,7 @@ const bookingDetailLines = (booking) => {
     `Abreise: ${formatDateOnlyForDisplay(booking.departure)}`,
     `Wunschstellplatz: ${booking.preferredPitch || "-"}`,
     `Platzwahl: ${pitchList}`,
+    `Strom: ${booking.electricity ? "ja" : "nein"}`,
     `Erwachsene: ${booking.adults}`,
     `Kinder: ${booking.children}`,
     `Alter der Kinder: ${booking.childrenAge || "-"}`,
@@ -1005,6 +1021,8 @@ app.post("/api/public/bookings", rateLimit(10), asyncRoute(async (req, res) => {
     preferredPitchZone: parsedPitch.number ? parsedPitch.label : "",
     preferredPitchNumber: Number(parsedPitch.number || 0),
     pitchTypes: Array.isArray(body.pitchTypes) ? body.pitchTypes.map((entry) => String(entry).trim()).filter(Boolean).slice(0, 20) : [],
+    extras: normalizeExtras(body.extras),
+    electricity: body.electricity === true || body.electricity === "true" || body.electricity === "on",
     adults: Number(body.adults || 0),
     children: Number(body.children || 0),
     childrenAge: String(body.childrenAge || "").trim(),
@@ -1044,6 +1062,31 @@ app.post("/api/public/bookings", rateLimit(10), asyncRoute(async (req, res) => {
     } catch (error) {
       console.error("Verfügbarkeit konnte nicht geprüft werden.", error);
     }
+  }
+
+  // Preis serverseitig berechnen – der Wert aus dem Browser ist nicht vertrauenswürdig
+  try {
+    const prices = await loadPrices();
+    const calc = Pricing.calculate({
+      arrival: booking.arrival,
+      departure: booking.departure,
+      adults: booking.adults,
+      children: booking.children,
+      childrenAge: booking.childrenAge,
+      pitchTypes: booking.pitchTypes,
+      extras: booking.extras,
+      electricity: booking.electricity,
+      zone: booking.preferredPitchZone || booking.preferredPitch,
+      prices,
+    });
+    booking.estimatedTotal = calc.total > 0 ? Pricing.format(calc.total) : "";
+    if (Object.keys(booking.extras).length) {
+      booking.extras = Pricing.resolveExtras({ extras: booking.extras, prices });
+      booking.pitchTypes = Pricing.describeExtras(booking.extras, prices);
+    }
+  } catch (error) {
+    console.error("Preis konnte nicht berechnet werden.", error);
+    booking.estimatedTotal = "";
   }
 
   await repo.createInquiry(booking);
@@ -1203,59 +1246,7 @@ app.put("/api/admin/settings", requireAuth, asyncRoute(async (req, res) => {
 
 // Diese Preise nutzt der Preisrechner (Website + App) fest – sie dürfen
 // umbenannt und geändert, aber nicht gelöscht werden.
-const REQUIRED_PRICE_KEYS = ["adult", "touristTaxAdult", "child", "seeNight", "seeWeek", "oneNightHighSeason"];
-const PRICE_CATEGORIES = ["person", "pitch", "surcharge", "misc"];
-const PRICE_UNITS = ["night", "flat"];
-
-app.put("/api/admin/prices", requireAuth, asyncRoute(async (req, res) => {
-  const incoming = Array.isArray((req.body || {}).prices) ? req.body.prices : [];
-  // Nicht mitgeschickte Felder (z. B. aus der /admin-Tabelle) vom bestehenden
-  // Preis übernehmen, sonst verschwinden die Fahrzeug-Optionen im Buchungsformular.
-  const existingByKey = new Map((await loadPrices()).map((price) => [price.key, price]));
-  const seen = new Set();
-  const prices = incoming
-    .map((price) => {
-      const key = String(price.key || crypto.randomUUID()).replace(/\//g, "-").slice(0, 100);
-      const existing = existingByKey.get(key) || {};
-      const label = String(price.label || "").trim();
-      const bookingOption = typeof price.bookingOption === "boolean"
-        ? price.bookingOption
-        : typeof existing.bookingOption === "boolean" ? existing.bookingOption : false;
-      const category = String(price.category || existing.category || "misc");
-      const unit = String(price.unit || existing.unit || "night");
-      const labelEn = price.labelEn !== undefined ? String(price.labelEn || "").trim() : String(existing.labelEn || "");
-      return {
-        key,
-        label,
-        ...(labelEn ? { labelEn } : {}),
-        amount: Number.isFinite(Number(price.amount)) ? Math.round(Number(price.amount) * 100) / 100 : NaN,
-        category: PRICE_CATEGORIES.includes(category) ? category : "misc",
-        unit: PRICE_UNITS.includes(unit) ? unit : "night",
-        bookingOption,
-        selectionValue: String(price.selectionValue || existing.selectionValue || label || key).trim(),
-      };
-    })
-    .filter((price) => {
-      if (!price.label || seen.has(price.key)) return false;
-      seen.add(price.key);
-      return true;
-    });
-
-  const invalid = prices.find((price) => !Number.isFinite(price.amount) || price.amount < 0 || price.amount > 10000);
-  if (invalid) {
-    res.status(400).json({ error: `Ungültiger Betrag bei "${invalid.label}".` });
-    return;
-  }
-  const missing = REQUIRED_PRICE_KEYS.filter((key) => existingByKey.has(key) && !seen.has(key));
-  if (missing.length) {
-    const labels = missing.map((key) => existingByKey.get(key).label || key).join(", ");
-    res.status(400).json({ error: `Diese Preise braucht der Preisrechner, sie können nicht gelöscht werden: ${labels}` });
-    return;
-  }
-
-  await repo.replacePrices(prices);
-  res.json({ ok: true, prices: await loadPrices() });
-}));
+// Preise werden in der Camping-App bearbeitet (PUT /api/app/prices), hier nur gelesen.
 
 app.put("/api/admin/pitches", requireAuth, asyncRoute(async (req, res) => {
   const incoming = Array.isArray((req.body || {}).pitches) ? req.body.pitches : [];
@@ -1637,6 +1628,11 @@ PUBLIC_HTML_FILES.forEach((file) => {
 
 app.get("/styles.css", (_req, res) => {
   res.sendFile(path.join(ROOT_DIR, "styles.css"));
+});
+
+app.get("/pricing.js", (_req, res) => {
+  res.type("application/javascript");
+  res.sendFile(path.join(ROOT_DIR, "lib", "pricing.js"));
 });
 
 app.get("/script.js", (_req, res) => {

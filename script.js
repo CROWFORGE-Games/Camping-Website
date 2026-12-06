@@ -556,7 +556,7 @@ const getPriceLabel = (key, fallback) => {
 };
 const getFallbackLayout = (zone) => fallbackPitchLayouts[zone] || [];
 const isBookingOptionPrice = (price) =>
-  typeof price.bookingOption === "boolean"
+  window.Pricing ? window.Pricing.isBookingOption(price) : typeof price.bookingOption === "boolean"
     ? price.bookingOption
     : price.category === "pitch" && !["strom", "umwelt"].includes(String(price.key || ""));
 const getPitchOptionValue = (price) => String(price.selectionValue || price.label || price.key || "");
@@ -682,47 +682,10 @@ const reconcilePitchTemplateWithPitches = (zone, pitches) => {
     });
 };
 
-const calculateNights = (arrivalValue, departureValue) => {
-  if (!arrivalValue || !departureValue) {
-    return 0;
-  }
-
-  const arrival = new Date(arrivalValue);
-  const departure = new Date(departureValue);
-  const difference = departure.getTime() - arrival.getTime();
-  const millisecondsPerDay = 1000 * 60 * 60 * 24;
-
-  if (!Number.isFinite(difference) || difference <= 0) {
-    return 0;
-  }
-
-  return Math.round(difference / millisecondsPerDay);
-};
-
-const stayTouchesHighSeason = (arrivalValue, nights) => {
-  if (!arrivalValue || nights <= 0) {
-    return false;
-  }
-
-  const arrival = new Date(arrivalValue);
-  return Array.from({ length: nights }, (_, index) => {
-    const date = new Date(arrival);
-    date.setDate(arrival.getDate() + index);
-    return date.getMonth();
-  }).some((month) => month === 6 || month === 7);
-};
-
-const appendBreakdownItem = (items, label, amount) => {
-  if (amount <= 0) {
-    return;
-  }
-
-  items.push({ label, amount });
-};
-
 const parseChildAges = (value) =>
   String(value || "")
     .split(/[^\d]+/)
+    .filter(Boolean)
     .map((entry) => Number(entry))
     .filter((entry) => Number.isFinite(entry) && entry >= 0);
 
@@ -744,7 +707,7 @@ const updateChildrenAgeWarning = (invalidAgeCount) => {
   }
 
   childrenAgeWarningElement.textContent =
-    invalidAgeCount > 0 ? t("Bitte Personen ab 15 Jahren als Erwachsene eintragen.", "Please enter guests aged 15 and above as adults.") : "";
+    invalidAgeCount > 0 ? t("Kinder ab 15 Jahren werden als Erwachsene berechnet.", "Children aged 15 and above are charged as adults.") : "";
 };
 
 const renderEstimate = ({ total, nights, breakdown, message }) => {
@@ -779,105 +742,77 @@ const renderEstimate = ({ total, nights, breakdown, message }) => {
   });
 };
 
+// Auswahl im Buchungsformular → { priceKey: Anzahl }
+const getSelectedExtras = (form = bookingForm) => {
+  const extras = {};
+  if (!form) {
+    return extras;
+  }
+  form.querySelectorAll("[data-extra-key]").forEach((input) => {
+    const count = input.type === "checkbox" ? (input.checked ? 1 : 0) : Math.max(0, Math.min(20, Math.floor(Number(input.value) || 0)));
+    if (count > 0) {
+      extras[input.dataset.extraKey] = count;
+    }
+  });
+  return extras;
+};
+
+const estimateLineLabel = (line) => {
+  const nightsText = `${line.nights} ${line.nights === 1 ? t("Nacht", "night") : t("Nächte", "nights")}`;
+  if (line.key === "childFree") {
+    return `${line.qty} ${line.qty === 1 ? t("Kind", "child") : t("Kinder", "children")} ${t("unter 5 Jahren", "under 5 years")}`;
+  }
+  const personKeys = ["adult", "touristTaxAdult", "child"];
+  const flatKeys = ["seeWeek", "oneNightHighSeason"];
+  const prefix = personKeys.includes(line.key) || line.qty > 1 ? `${line.qty} x ` : "";
+  const suffix = flatKeys.includes(line.key) ? "" : ` x ${nightsText}`;
+  return `${prefix}${getPriceLabel(line.key, line.key)}${suffix}`;
+};
+
 const updateBookingEstimate = () => {
-  if (!bookingForm) {
+  if (!bookingForm || !window.Pricing) {
     return 0;
   }
 
   const data = new FormData(bookingForm);
   const arrival = data.get("arrival");
   const departure = data.get("departure");
-  const nights = calculateNights(arrival, departure);
-  const adults = Number(data.get("adults") || 0);
-  let children = Number(data.get("children") || 0);
+  const children = Number(data.get("children") || 0);
   const childAges = parseChildAges(data.get("childrenAge")).slice(0, Math.max(children, 0));
-  const freeChildren = childAges.filter((age) => age < 5).length;
-  const invalidAgeCount = childAges.filter((age) => age >= 15).length;
-  const pricedChildrenFromAges = childAges.filter((age) => age >= 5 && age < 15).length;
-  const unspecifiedChildren = Math.max(0, children - childAges.length);
-  const billableChildren = pricedChildrenFromAges + unspecifiedChildren;
-  children = billableChildren;
-  const selectedPitches = data.getAll("pitch");
   const preferredPitch = String(data.get("preferredPitch") || "");
-  const breakdown = [];
 
   updateEstimatePitch(preferredPitch);
-  updateChildrenAgeWarning(invalidAgeCount);
+  updateChildrenAgeWarning(childAges.filter((age) => age >= 15).length);
 
-  if (nights === 0) {
+  const calc = window.Pricing.calculate({
+    arrival,
+    departure,
+    adults: Number(data.get("adults") || 0),
+    children,
+    childrenAge: data.get("childrenAge"),
+    extras: getSelectedExtras(),
+    zone: /^(see|lake)/i.test(preferredPitch) ? "see" : preferredPitch,
+    prices: bootstrapData.prices,
+  });
+
+  if (calc.nights === 0) {
     renderEstimate({
       total: 0,
-      nights,
-      breakdown,
+      nights: 0,
+      breakdown: [],
       message: t("Bitte An- und Abreise wählen, damit der Preis berechnet werden kann.", "Please select arrival and departure so the price can be calculated."),
     });
     return 0;
   }
 
-  appendBreakdownItem(
-    breakdown,
-    `${adults} x ${getPriceLabel("adult", t("Erwachsener ab 15 Jahre", "Adult from 15 years"))} + ${getPriceLabel("touristTaxAdult", t("Kurtaxe", "Tourist tax"))} x ${nights} ${t("Nächte", "nights")}`,
-    adults * nights * (findPrice("adult") + findPrice("touristTaxAdult")),
-  );
-
-  appendBreakdownItem(
-    breakdown,
-    `${children} x ${getPriceLabel("child", t("Kind 5 bis 14 Jahre", "Child 5 to 14 years"))} x ${nights} ${t("Nächte", "nights")}`,
-    children * nights * findPrice("child"),
-  );
-
-  if (freeChildren > 0) {
-    breakdown.push({
-      label: `${freeChildren} ${freeChildren === 1 ? t("Kind", "child") : t("Kinder", "children")} ${t("unter 5 Jahren", "under 5 years")}`,
-      amount: 0,
-    });
-  }
-
-  const uniqueSelections = new Set(selectedPitches);
-  const selectedPriceOptions = Array.from(uniqueSelections).map((selection) => getPriceByBookingSelection(selection)).filter(Boolean);
-  const includesWohnwagen = selectedPriceOptions.some((price) => price.key === "wohnwagen");
-
-  selectedPriceOptions.forEach((price) => {
-    if (price.key === "pkw" && includesWohnwagen) {
-      return;
-    }
-
-    appendBreakdownItem(
-      breakdown,
-      `${getPriceLabel(price.key, price.label)} x ${nights} ${t("Nächte", "nights")}`,
-      Number(price.amount || 0) * nights,
-    );
-  });
-
-  if (preferredPitch.startsWith("Seeplätze") || preferredPitch.startsWith("Seeplatz") || preferredPitch.startsWith("Lake")) {
-    const seeSurcharge = nights >= 7 ? findPrice("seeWeek") : nights * findPrice("seeNight");
-    appendBreakdownItem(
-      breakdown,
-      nights >= 7
-        ? getPriceLabel("seeWeek", t("Seeplatz-Aufschlag ab einer Woche", "Lake pitch surcharge from one week"))
-        : `${getPriceLabel("seeNight", t("Seeplatz-Aufschlag", "Lake pitch surcharge"))} x ${nights} ${t("Nächte", "nights")}`,
-      seeSurcharge,
-    );
-  }
-
-  if (nights === 1 && stayTouchesHighSeason(arrival, nights)) {
-    appendBreakdownItem(
-      breakdown,
-      getPriceLabel("oneNightHighSeason", t("Kurzaufenthalt Juli / August", "Short stay July / August")),
-      findPrice("oneNightHighSeason"),
-    );
-  }
-
-  const total = breakdown.reduce((sum, item) => sum + item.amount, 0);
-
   renderEstimate({
-    total,
-    nights,
-    breakdown,
-    message: `${nights} ${nights === 1 ? t("Nacht", "night") : t("Nächte", "nights")} ${t("berechnet.", "calculated.")}`,
+    total: calc.total,
+    nights: calc.nights,
+    breakdown: calc.lines.map((line) => ({ label: estimateLineLabel(line), amount: line.amount })),
+    message: `${calc.nights} ${calc.nights === 1 ? t("Nacht", "night") : t("Nächte", "nights")} ${t("berechnet.", "calculated.")}`,
   });
 
-  return total;
+  return calc.total;
 };
 
 const renderPricingTable = () => {
@@ -885,7 +820,7 @@ const renderPricingTable = () => {
     return;
   }
 
-  pricingTable.innerHTML = bootstrapData.prices
+  pricingTable.innerHTML = (window.Pricing ? window.Pricing.normalizePrices(bootstrapData.prices).filter((price) => price.active) : bootstrapData.prices)
     .map(
       (price) => `
         <div class="pricing-row">
@@ -903,16 +838,19 @@ const renderBookingPitchOptions = () => {
     return;
   }
 
-  const selectedValues = bookingForm ? new Set(new FormData(bookingForm).getAll("pitch").map(String)) : new Set();
-  const options = getBookingPitchOptions();
+  const current = getSelectedExtras();
+  const options = getBookingPitchOptions().map((price) => (window.Pricing ? window.Pricing.normalizePrice(price) : price));
+  const label = (price) => escapeAttrValue(currentLanguage === "en" ? price.labelEn || translatePriceLabel(price.label) : price.label);
 
-  bookingOptionsContainer.innerHTML = options
-    .map((price) => {
-      const value = getPitchOptionValue(price);
-      const checked = selectedValues.has(value) ? ' checked=""' : "";
-      return `<label><input type="checkbox" name="pitch" value="${value}"${checked}> ${escapeAttrValue(currentLanguage === "en" ? price.labelEn || translatePriceLabel(price.label) : price.label)}</label>`;
-    })
-    .join("");
+  // Häkchen-Positionen (z. B. Strom) am Ende, über die ganze Breite
+  bookingOptionsContainer.innerHTML = [
+    ...options.filter((price) => price.when !== "check").map(
+      (price) => `<label class="booking-qty-row"><span>${label(price)}</span><input type="number" min="0" max="20" inputmode="numeric" placeholder="0" data-extra-key="${escapeAttrValue(price.key)}" name="extra-${escapeAttrValue(price.key)}" value="${current[price.key] || ""}"></label>`,
+    ),
+    ...options.filter((price) => price.when === "check").map(
+      (price) => `<label class="booking-strom-row"><input type="checkbox" data-extra-key="${escapeAttrValue(price.key)}" name="extra-${escapeAttrValue(price.key)}"${current[price.key] ? ' checked=""' : ""}> <span>${label(price)}</span></label>`,
+    ),
+  ].join("");
 };
 
 const getZoneAvailability = (pitches) => {
@@ -1668,7 +1606,7 @@ const submitBooking = async () => {
     arrival: data.get("arrival"),
     departure: data.get("departure"),
     preferredPitch: data.get("preferredPitch"),
-    pitchTypes: data.getAll("pitch"),
+    extras: getSelectedExtras(),
     adults: Number(data.get("adults") || 0),
     children: Number(data.get("children") || 0),
     childrenAge: data.get("childrenAge"),
@@ -2389,12 +2327,10 @@ const editorHtml = `
     <div class="site-editor-modal-backdrop" data-price-close></div>
     <div class="site-editor-modal-dialog site-editor-modal-dialog-wide">
       <h3>Preise bearbeiten</h3>
-      <div class="site-price-table" id="site-price-table"></div>
-      <button type="button" id="site-price-add">Preis hinzuf&uuml;gen</button>
-      <p class="site-price-status" id="site-price-status" aria-live="polite"></p>
+      <p>Preise und Preisregeln (pro Nacht, pro Person, Saison, Zuschl&auml;ge, Altersgrenzen) werden jetzt in der Camping-App unter <strong>Einstellungen &rarr; Preise &amp; Regeln</strong> bearbeitet. Die Website &uuml;bernimmt sie automatisch.</p>
       <div class="site-editor-modal-actions">
         <button type="button" id="site-price-cancel" data-price-close>Schlie&szlig;en</button>
-        <button type="button" id="site-price-save">Preise speichern</button>
+        <a class="button-primary" href="https://camping-app-bl6rxddhbq-ew.a.run.app/" target="_blank" rel="noopener">Camping-App &ouml;ffnen</a>
       </div>
     </div>
   </div>
@@ -2815,88 +2751,6 @@ const syncActiveDetailPositionsToTemplate = (zone = activeDetailZone) => {
     source.style.left = button.style.left;
     source.style.top = button.style.top;
   });
-};
-
-// Preise, die der Preisrechner fest braucht (siehe REQUIRED_PRICE_KEYS im Server)
-const REQUIRED_PRICE_KEYS = ["adult", "touristTaxAdult", "child", "seeNight", "seeWeek", "oneNightHighSeason"];
-
-const priceEditorRow = (price, index) => {
-  const required = REQUIRED_PRICE_KEYS.includes(price.key);
-  return `
-        <div class="site-price-row" data-price-row="${index}" data-price-key="${escapeAttrValue(price.key)}" data-price-category="${escapeAttrValue(price.category || "misc")}" data-price-selection-value="${escapeAttrValue(price.selectionValue || "")}">
-          <input type="text" data-price-label value="${escapeAttrValue(price.label)}" placeholder="Bezeichnung" aria-label="Bezeichnung" />
-          <input type="text" data-price-label-en value="${escapeAttrValue(price.labelEn || "")}" placeholder="English (optional)" aria-label="Bezeichnung Englisch" />
-          <input type="number" step="0.01" min="0" data-price-amount value="${Number(price.amount || 0)}" aria-label="Betrag in Euro" />
-          <select data-price-unit aria-label="Einheit">
-            <option value="night"${price.unit !== "flat" ? " selected" : ""}>pro Nacht</option>
-            <option value="flat"${price.unit === "flat" ? " selected" : ""}>pauschal</option>
-          </select>
-          <label class="site-price-flag"><input type="checkbox" data-price-booking-option-toggle ${isBookingOptionPrice(price) ? "checked" : ""}> Bei Platzwahl anzeigen</label>
-          ${required
-            ? '<span class="site-price-required" title="Wird vom Preisrechner verwendet">Pflicht</span>'
-            : '<button type="button" class="site-price-remove">L&ouml;schen</button>'}
-        </div>
-      `;
-};
-
-const bindPriceRemoveButtons = (table) => {
-  table.querySelectorAll(".site-price-remove").forEach((button) => {
-    button.onclick = () => button.closest("[data-price-row]").remove();
-  });
-};
-
-const renderPublicPriceEditor = () => {
-  const table = document.querySelector("#site-price-table");
-  if (!table) {
-    return;
-  }
-  table.innerHTML = bootstrapData.prices.map(priceEditorRow).join("");
-  bindPriceRemoveButtons(table);
-  const status = document.querySelector("#site-price-status");
-  if (status) status.textContent = "";
-};
-
-const savePublicPrices = async () => {
-  const status = document.querySelector("#site-price-status");
-  const saveButton = document.querySelector("#site-price-save");
-  const prices = Array.from(document.querySelectorAll("[data-price-row]")).map((row, index) => {
-    const label = String(row.querySelector("[data-price-label]").value || "").trim();
-    const key = row.dataset.priceKey || `custom_${Date.now()}_${index}`;
-    return {
-      key,
-      label,
-      labelEn: String(row.querySelector("[data-price-label-en]")?.value || "").trim(),
-      amount: Number(row.querySelector("[data-price-amount]").value || 0),
-      category: row.dataset.priceCategory || "misc",
-      unit: row.querySelector("[data-price-unit]")?.value || "night",
-      bookingOption: Boolean(row.querySelector("[data-price-booking-option-toggle]")?.checked),
-      // Bestehenden Auswahlwert behalten: bereits gespeicherte Anfragen und
-      // Preiszuordnung hängen daran. Nur neue Preise bekommen das Label.
-      selectionValue: row.dataset.priceSelectionValue || label || key,
-    };
-  });
-  if (prices.some((price) => !price.label)) {
-    if (status) status.textContent = "Jeder Preis braucht eine Bezeichnung.";
-    return;
-  }
-  if (saveButton) saveButton.disabled = true;
-  if (status) status.textContent = "Speichere …";
-  try {
-    const result = await publicApi("/api/admin/prices", {
-      method: "PUT",
-      body: JSON.stringify({ prices }),
-    });
-    bootstrapData.prices = result.prices;
-    renderPricingTable();
-    renderBookingPitchOptions();
-    updateBookingEstimate();
-    document.querySelector("#site-price-modal").hidden = true;
-    setEditorStatusMessage("Preise gespeichert.");
-  } catch (error) {
-    if (status) status.textContent = `Nicht gespeichert: ${error.message}`;
-  } finally {
-    if (saveButton) saveButton.disabled = false;
-  }
 };
 
 const saveContentChanges = async () => {
@@ -3475,7 +3329,6 @@ const initPublicEditor = async () => {
   const priceModal = document.querySelector("#site-price-modal");
   const settingsModal = document.querySelector("#site-settings-modal");
   const contactRequestsModal = document.querySelector("#site-contact-requests-modal");
-  const addPriceButton = document.querySelector("#site-price-add");
   const detailSaveButton = ensurePitchDetailSaveButton();
   const bookingEmailInput = document.querySelector("#site-settings-booking-email");
   const bookingPhoneInput = document.querySelector("#site-settings-booking-phone");
@@ -3614,7 +3467,6 @@ const initPublicEditor = async () => {
 
   detailSaveButton?.addEventListener("click", saveContentChanges);
 
-  document.querySelector("#site-price-save").addEventListener("click", savePublicPrices);
   document.querySelector("#site-links-save").addEventListener("click", saveLinksEditor);
   document.querySelector("#site-links-add").addEventListener("click", () => {
     const table = document.querySelector("#site-links-table");
@@ -3632,16 +3484,6 @@ const initPublicEditor = async () => {
       event.currentTarget.closest("[data-link-row]").remove();
     });
   });
-  addPriceButton.addEventListener("click", () => {
-    const table = document.querySelector("#site-price-table");
-    table.insertAdjacentHTML(
-      "beforeend",
-      priceEditorRow({ key: `custom_${Date.now()}`, label: "", amount: 0, category: "misc", unit: "night", bookingOption: false }, "new"),
-    );
-    bindPriceRemoveButtons(table);
-    table.querySelector(".site-price-row:last-child [data-price-label]").focus();
-  });
-
   loginForm.addEventListener("submit", async (event) => {
     event.preventDefault();
     loginStatus.textContent = "";
@@ -3716,7 +3558,6 @@ const initPublicEditor = async () => {
   updateSaveButtonState();
 
   priceButton.addEventListener("click", () => {
-    renderPublicPriceEditor();
     priceModal.hidden = false;
   });
 
@@ -4033,7 +3874,7 @@ const init = async () => {
       event.preventDefault();
 
       const data = new FormData(bookingForm);
-      const pitchTypes = data.getAll("pitch");
+      const selectedExtras = getSelectedExtras();
       const children = Number(data.get("children") || 0);
       const requiredValues = [
         data.get("name"),
@@ -4055,8 +3896,14 @@ const init = async () => {
         return;
       }
 
-      if (pitchTypes.length === 0) {
-        formStatus.textContent = t("Bitte mindestens eine Platzart auswählen.", "Please choose at least one pitch type.");
+      // mindestens ein Fahrzeug/Zelt (Anzahl-Position der Gruppe „Platz“, ohne Hund)
+      const pitchKeys = new Set(
+        (window.Pricing ? window.Pricing.normalizePrices(bootstrapData.prices) : [])
+          .filter((price) => price.when === "qty" && price.group === "pitch" && price.key !== "hund")
+          .map((price) => price.key),
+      );
+      if (pitchKeys.size > 0 && !Object.keys(selectedExtras).some((key) => pitchKeys.has(key))) {
+        formStatus.textContent = t("Bitte mindestens ein Fahrzeug oder Zelt angeben.", "Please enter at least one vehicle or tent.");
         return;
       }
 
