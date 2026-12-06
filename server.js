@@ -19,6 +19,7 @@ const repo = require("./lib/repo");
 const mailer = require("./lib/mailer");
 const authService = require("./lib/auth");
 const content = require("./lib/content");
+const Pricing = require("./lib/pricing");
 const { bucket, projectId, databaseId } = require("./lib/firebase");
 
 const ROOT_DIR = __dirname;
@@ -351,7 +352,8 @@ const loadOccupancyEvents = async () => {
     repo.listBlocks(),
   ]);
   const events = [];
-  guests.forEach((guest) => {
+  // Ausgecheckte Gäste (Historie) belegen keinen Platz mehr
+  guests.filter((guest) => guest.status !== "checkedOut").forEach((guest) => {
     events.push({
       source: "guest",
       id: guest.id,
@@ -1044,6 +1046,24 @@ app.post("/api/public/bookings", rateLimit(10), asyncRoute(async (req, res) => {
     } catch (error) {
       console.error("Verfügbarkeit konnte nicht geprüft werden.", error);
     }
+  }
+
+  // Preis serverseitig berechnen – der Wert aus dem Browser ist nicht vertrauenswürdig
+  try {
+    const calc = Pricing.calculate({
+      arrival: booking.arrival,
+      departure: booking.departure,
+      adults: booking.adults,
+      children: booking.children,
+      childrenAge: booking.childrenAge,
+      pitchTypes: booking.pitchTypes,
+      zone: booking.preferredPitchZone || booking.preferredPitch,
+      prices: await loadPrices(),
+    });
+    booking.estimatedTotal = calc.total > 0 ? Pricing.format(calc.total) : "";
+  } catch (error) {
+    console.error("Preis konnte nicht berechnet werden.", error);
+    booking.estimatedTotal = "";
   }
 
   await repo.createInquiry(booking);

@@ -474,3 +474,7 @@ tbody select {
 @media (max-width: 760px) {
   .content-field-inputs { grid-template-columns: 1fr; }
 }
+
+.menu-link { display: block; text-decoration: none; }
+.app-hint { margin-top: 1rem; color: var(--text-soft, #51676d); }
+.app-hint a { color: inherit; font-weight: 600; }
