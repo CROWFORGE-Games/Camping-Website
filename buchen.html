@@ -68,49 +68,9 @@
             </div>
 
             <div class="zone-plan">
-              <div class="zone-map" data-zone-map data-readonly="false" aria-label="Visueller Lageplan des Campingplatzes">
-                <div class="zone-map-world">
-                <img data-c-img="zone-map-photo" class="zone-map-photo" src="./assets/image.png" alt="Luftbild des Hiasen Hofs am Thiersee" />
-                <svg class="zone-map-svg" viewBox="0 0 1028 552" preserveAspectRatio="none" aria-hidden="true">
-                  <defs>
-                    <mask id="zone-map-mask">
-                      <rect width="1028" height="552" fill="white" />
-                      <polygon fill="black" points="513,79 581,77 592,120 560,136 556,178 518,180 511,130" />
-                      <polygon fill="black" points="230,281 276,281 278,295 270,359 256,405 258,423 226,423 214,375 220,325" />
-                      <polygon fill="black" points="183,95 223,92 242,121 249,158 242,228 202,231 188,199 170,158 173,121" />
-                      <polygon fill="black" points="698,350 905,352 916,400 920,475 870,480 840,458 700,458 688,400" />
-                    </mask>
-                  </defs>
-                  <rect class="zone-map-dim" width="1028" height="552" mask="url(#zone-map-mask)" />
-                  <polygon class="zone-shape" data-zone="wiese1" data-zone-detail-trigger="wiese1" data-zone-readonly="false" points="513,79 581,77 592,120 560,136 556,178 518,180 511,130" />
-                  <polygon class="zone-shape" data-zone="wiese2" data-zone-detail-trigger="wiese2" data-zone-readonly="false" points="230,281 276,281 278,295 270,359 256,405 258,423 226,423 214,375 220,325" />
-                  <polygon class="zone-shape" data-zone="wiese3" data-zone-detail-trigger="wiese3" data-zone-readonly="false" points="183,95 223,92 242,121 249,158 242,228 202,231 188,199 170,158 173,121" />
-                  <polygon class="zone-shape zone-shape-see" data-zone="see" data-zone-detail-trigger="see" data-zone-readonly="false" points="698,350 905,352 916,400 920,475 870,480 840,458 700,458 688,400" />
-                </svg>
-
-                <button type="button" class="zone-pin" data-zone="wiese3" data-zone-detail-trigger="wiese3" data-zone-readonly="false" style="left: 20.2%; top: 12.6%;">
-                  <strong>Wiese 3</strong>
-                  <span class="availability-zone-count is-loading" data-zone-count="wiese3">Suche freie Plätze</span>
-                </button>
-                <button type="button" class="zone-pin" data-zone="wiese1" data-zone-detail-trigger="wiese1" data-zone-readonly="false" style="left: 53.6%; top: 9.6%;">
-                  <strong>Wiese 1</strong>
-                  <span class="availability-zone-count is-loading" data-zone-count="wiese1">Suche freie Plätze</span>
-                </button>
-                <button type="button" class="zone-pin" data-zone="wiese2" data-zone-detail-trigger="wiese2" data-zone-readonly="false" style="left: 12.8%; top: 64%;">
-                  <strong>Wiese 2</strong>
-                  <span class="availability-zone-count is-loading" data-zone-count="wiese2">Suche freie Plätze</span>
-                </button>
-                <button type="button" class="zone-pin zone-pin-see" data-zone="see" data-zone-detail-trigger="see" data-zone-readonly="false" style="left: 78.3%; top: 59.2%;">
-                  <strong>Seepl&auml;tze</strong>
-                  <span class="availability-zone-count is-loading" data-zone-count="see">Suche freie Plätze</span>
-                </button>
-
-                <span class="zone-landmark" style="left: 54.8%; top: 50.5%;">Hiasen-Hof</span>
-                <span class="zone-landmark" style="left: 42%; top: 48%;">WC / Duschen</span>
-                <span class="zone-map-lake">Thiersee</span>
-                </div>
-
-                <div class="zone-map-toolbar" hidden>
+              <div class="zone-map-column">
+                <div class="zone-map-toolbar">
+                  <p class="zone-map-hint">Zone antippen zum Hineinzoomen</p>
                   <button type="button" class="zone-map-back" data-zone-back>
                     <span aria-hidden="true">&larr;</span> Zur&uuml;ck zur &Uuml;bersicht
                   </button>
@@ -120,7 +80,50 @@
                   </div>
                   <button type="button" class="zone-map-any" data-zone-any hidden>Beliebiger Platz hier</button>
                 </div>
-                <p class="zone-map-hint">Zone antippen zum Hineinzoomen</p>
+                <div class="zone-map" data-zone-map data-readonly="false" aria-label="Visueller Lageplan des Campingplatzes">
+                  <div class="zone-map-world">
+                  <img data-c-img="zone-map-photo" class="zone-map-photo" src="./assets/lageplan-luftbild.jpg" alt="Luftbild des Hiasen Hofs am Thiersee" />
+                  <svg class="zone-map-svg" viewBox="0 0 1028 552" preserveAspectRatio="none" aria-hidden="true">
+                    <defs>
+                      <mask id="zone-map-mask">
+                        <rect width="1028" height="552" fill="white" />
+                        <polygon fill="black" points="470,80 477,72 516,71 526,71 572,72 581,77 592,120 580,164 572,171 556,178 518,180 477,171 470,164" />
+                        <polygon fill="black" points="195,269 202,261 270,261 278,269 278,295 278,328 274,384 258,423 226,423 200,384 195,328" />
+                        <polygon fill="black" points="166,102 174,94 223,92 242,121 249,158 242,228 202,231 170,166 166,112" />
+                        <polygon fill="black" points="677,388 683,347 690,340 701,340 905,352 916,400 920,475 870,480 700,458 677,398" />
+                      </mask>
+                    </defs>
+                    <rect class="zone-map-dim" width="1028" height="552" mask="url(#zone-map-mask)" />
+                    <polygon class="zone-shape" data-zone="wiese1" data-zone-detail-trigger="wiese1" data-zone-readonly="false" points="470,80 477,72 516,71 526,71 572,72 581,77 592,120 580,164 572,171 556,178 518,180 477,171 470,164" />
+                    <polygon class="zone-shape" data-zone="wiese2" data-zone-detail-trigger="wiese2" data-zone-readonly="false" points="195,269 202,261 270,261 278,269 278,295 278,328 274,384 258,423 226,423 200,384 195,328" />
+                    <polygon class="zone-shape" data-zone="wiese3" data-zone-detail-trigger="wiese3" data-zone-readonly="false" points="166,102 174,94 223,92 242,121 249,158 242,228 202,231 170,166 166,112" />
+                    <polygon class="zone-shape zone-shape-see" data-zone="see" data-zone-detail-trigger="see" data-zone-readonly="false" points="677,388 683,347 690,340 701,340 905,352 916,400 920,475 870,480 700,458 677,398" />
+                  </svg>
+
+                  <button type="button" class="zone-pin" data-zone="wiese3" data-zone-detail-trigger="wiese3" data-zone-readonly="false" style="left: 22%; top: 12.6%;">
+                    <strong>Wiese 3</strong>
+                    <span class="availability-zone-count is-loading" data-zone-count="wiese3">Suche freie Plätze</span>
+                  </button>
+                  <button type="button" class="zone-pin" data-zone="wiese1" data-zone-detail-trigger="wiese1" data-zone-readonly="false" style="left: 53.6%; top: 9.6%;">
+                    <strong>Wiese 1</strong>
+                    <span class="availability-zone-count is-loading" data-zone-count="wiese1">Suche freie Plätze</span>
+                  </button>
+                  <button type="button" class="zone-pin" data-zone="wiese2" data-zone-detail-trigger="wiese2" data-zone-readonly="false" style="left: 23.8%; top: 84.5%;">
+                    <strong>Wiese 2</strong>
+                    <span class="availability-zone-count is-loading" data-zone-count="wiese2">Suche freie Plätze</span>
+                  </button>
+                  <button type="button" class="zone-pin zone-pin-see" data-zone="see" data-zone-detail-trigger="see" data-zone-readonly="false" style="left: 78.3%; top: 59.2%;">
+                    <strong>Seepl&auml;tze</strong>
+                    <span class="availability-zone-count is-loading" data-zone-count="see">Suche freie Plätze</span>
+                  </button>
+
+                  <span class="zone-landmark" style="left: 54.8%; top: 50.5%;">Hiasen-Hof</span>
+                  <span class="zone-landmark" style="left: 42%; top: 48%;">WC / Duschen</span>
+                  <span class="zone-map-lake">Thiersee</span>
+                  </div>
+
+                  <p class="zone-map-credit">Luftbild: <a href="https://basemap.at" target="_blank" rel="noopener">basemap.at</a>, CC BY 4.0</p>
+                </div>
               </div>
 
               <div class="zone-list" role="list" aria-label="Zonen">
@@ -212,88 +215,88 @@
             <div class="pitch-template-store" hidden="" aria-hidden="true">
               <template id="pitch-template-wiese1">
                 <div class="pitch-detail-canvas">
-                  <img data-c-img="zone-photo-wiese1" class="pitch-detail-photo" src="./assets/ZoneWiese1.png" alt="Wiese 1 Detailansicht">
+                  <img data-c-img="zone-photo-wiese1" class="pitch-detail-photo" src="./assets/zone-wiese1.jpg" alt="Wiese 1 Detailansicht">
                   <div class="pitch-detail-overlay">
-                    <button type="button" class="pitch-point" data-pitch-number="1" style="left: 12%; top: 18%;">1</button>
-                    <button type="button" class="pitch-point" data-pitch-number="2" style="left: 31%; top: 18%;">2</button>
-                    <button type="button" class="pitch-point" data-pitch-number="3" style="left: 38.01%; top: 17.34%;">3</button>
-                    <button type="button" class="pitch-point" data-pitch-number="4" style="left: 69%; top: 18%;">4</button>
-                    <button type="button" class="pitch-point" data-pitch-number="5" style="left: 12%; top: 43%;">5</button>
-                    <button type="button" class="pitch-point" data-pitch-number="6" style="left: 19.45%; top: 39.02%;">6</button>
-                    <button type="button" class="pitch-point" data-pitch-number="7" style="left: 50%; top: 43%;">7</button>
-                    <button type="button" class="pitch-point" data-pitch-number="8" style="left: 69%; top: 43%;">8</button>
-                    <button type="button" class="pitch-point" data-pitch-number="9" style="left: 12%; top: 68%;">9</button>
-                    <button type="button" class="pitch-point" data-pitch-number="10" style="left: 17.83%; top: 62.04%;">10</button>
-                    <button type="button" class="pitch-point" data-pitch-number="11" style="left: 50%; top: 68%;">11</button>
-                    <button type="button" class="pitch-point" data-pitch-number="12" style="left: 69%; top: 68%;">12</button>
+                    <button type="button" class="pitch-point" data-pitch-number="1" style="left: 28.2%; top: 28.26%;">1</button>
+                    <button type="button" class="pitch-point" data-pitch-number="2" style="left: 38.1%; top: 28.26%;">2</button>
+                    <button type="button" class="pitch-point" data-pitch-number="3" style="left: 41.75%; top: 27.62%;">3</button>
+                    <button type="button" class="pitch-point" data-pitch-number="4" style="left: 57.91%; top: 28.26%;">4</button>
+                    <button type="button" class="pitch-point" data-pitch-number="5" style="left: 28.2%; top: 52.44%;">5</button>
+                    <button type="button" class="pitch-point" data-pitch-number="6" style="left: 32.08%; top: 48.59%;">6</button>
+                    <button type="button" class="pitch-point" data-pitch-number="7" style="left: 48.0%; top: 52.44%;">7</button>
+                    <button type="button" class="pitch-point" data-pitch-number="8" style="left: 57.91%; top: 52.44%;">8</button>
+                    <button type="button" class="pitch-point" data-pitch-number="9" style="left: 28.2%; top: 76.62%;">9</button>
+                    <button type="button" class="pitch-point" data-pitch-number="10" style="left: 31.24%; top: 70.85%;">10</button>
+                    <button type="button" class="pitch-point" data-pitch-number="11" style="left: 48.0%; top: 76.62%;">11</button>
+                    <button type="button" class="pitch-point" data-pitch-number="12" style="left: 57.91%; top: 76.62%;">12</button>
                   </div>
                 </div>
               </template>
 
               <template id="pitch-template-wiese2">
                 <div class="pitch-detail-canvas">
-                  <img data-c-img="zone-photo-wiese2" class="pitch-detail-photo" src="./assets/ZoneWiese2.png" alt="Wiese 2 Detailansicht">
+                  <img data-c-img="zone-photo-wiese2" class="pitch-detail-photo" src="./assets/zone-wiese2.jpg" alt="Wiese 2 Detailansicht">
                   <div class="pitch-detail-overlay">
-                    <button type="button" class="pitch-point" data-pitch-number="6" style="left: 12%; top: 18%;">6</button>
-                    <button type="button" class="pitch-point" data-pitch-number="7" style="left: 28%; top: 18%;">7</button>
-                    <button type="button" class="pitch-point" data-pitch-number="8" style="left: 44%; top: 18%;">8</button>
-                    <button type="button" class="pitch-point" data-pitch-number="9" style="left: 60%; top: 18%;">9</button>
-                    <button type="button" class="pitch-point" data-pitch-number="10" style="left: 76%; top: 18%;">10</button>
-                    <button type="button" class="pitch-point" data-pitch-number="5" style="left: 12%; top: 42%;">5</button>
-                    <button type="button" class="pitch-point" data-pitch-number="11" style="left: 76%; top: 42%;">11</button>
-                    <button type="button" class="pitch-point" data-pitch-number="4" style="left: 18%; top: 69%;">4</button>
-                    <button type="button" class="pitch-point" data-pitch-number="3" style="left: 36%; top: 69%;">3</button>
-                    <button type="button" class="pitch-point" data-pitch-number="2" style="left: 54%; top: 69%;">2</button>
-                    <button type="button" class="pitch-point" data-pitch-number="1" style="left: 72%; top: 69%;">1</button>
+                    <button type="button" class="pitch-point" data-pitch-number="6" style="left: 41.61%; top: 21.49%;">6</button>
+                    <button type="button" class="pitch-point" data-pitch-number="7" style="left: 45.3%; top: 21.49%;">7</button>
+                    <button type="button" class="pitch-point" data-pitch-number="8" style="left: 48.98%; top: 21.49%;">8</button>
+                    <button type="button" class="pitch-point" data-pitch-number="9" style="left: 52.66%; top: 21.49%;">9</button>
+                    <button type="button" class="pitch-point" data-pitch-number="10" style="left: 56.35%; top: 21.49%;">10</button>
+                    <button type="button" class="pitch-point" data-pitch-number="5" style="left: 41.61%; top: 45.15%;">5</button>
+                    <button type="button" class="pitch-point" data-pitch-number="11" style="left: 56.35%; top: 45.15%;">11</button>
+                    <button type="button" class="pitch-point" data-pitch-number="4" style="left: 42.99%; top: 71.76%;">4</button>
+                    <button type="button" class="pitch-point" data-pitch-number="3" style="left: 47.14%; top: 71.76%;">3</button>
+                    <button type="button" class="pitch-point" data-pitch-number="2" style="left: 51.28%; top: 71.76%;">2</button>
+                    <button type="button" class="pitch-point" data-pitch-number="1" style="left: 55.43%; top: 71.76%;">1</button>
                   </div>
                 </div>
               </template>
 
               <template id="pitch-template-wiese3">
                 <div class="pitch-detail-canvas">
-                  <img data-c-img="zone-photo-wiese3" class="pitch-detail-photo" src="./assets/ZoneWiese3.png" alt="Wiese 3 Detailansicht">
+                  <img data-c-img="zone-photo-wiese3" class="pitch-detail-photo" src="./assets/zone-wiese3.jpg" alt="Wiese 3 Detailansicht">
                   <div class="pitch-detail-overlay">
-                    <button type="button" class="pitch-point" data-pitch-number="15" style="left: 14%; top: 22%;">15</button>
-                    <button type="button" class="pitch-point" data-pitch-number="16" style="left: 34%; top: 22%;">16</button>
-                    <button type="button" class="pitch-point" data-pitch-number="17" style="left: 54%; top: 22%;">17</button>
-                    <button type="button" class="pitch-point" data-pitch-number="14" style="left: 18%; top: 58%;">14</button>
-                    <button type="button" class="pitch-point" data-pitch-number="12" style="left: 38%; top: 58%;">12</button>
-                    <button type="button" class="pitch-point" data-pitch-number="13" style="left: 58%; top: 58%;">13</button>
-                    <button type="button" class="pitch-point" data-pitch-number="18" style="left: 78%; top: 58%;">18</button>
+                    <button type="button" class="pitch-point" data-pitch-number="15" style="left: 41.61%; top: 28.71%;">15</button>
+                    <button type="button" class="pitch-point" data-pitch-number="16" style="left: 46.09%; top: 28.71%;">16</button>
+                    <button type="button" class="pitch-point" data-pitch-number="17" style="left: 50.58%; top: 28.71%;">17</button>
+                    <button type="button" class="pitch-point" data-pitch-number="14" style="left: 42.51%; top: 56.25%;">14</button>
+                    <button type="button" class="pitch-point" data-pitch-number="12" style="left: 46.99%; top: 56.25%;">12</button>
+                    <button type="button" class="pitch-point" data-pitch-number="13" style="left: 51.48%; top: 56.25%;">13</button>
+                    <button type="button" class="pitch-point" data-pitch-number="18" style="left: 55.96%; top: 56.25%;">18</button>
                   </div>
                 </div>
               </template>
 
               <template id="pitch-template-see">
                 <div class="pitch-detail-canvas">
-                  <img data-c-img="zone-photo-see" class="pitch-detail-photo" src="./assets/ZoneSee.png" alt="Seeplätze Detailansicht">
+                  <img data-c-img="zone-photo-see" class="pitch-detail-photo" src="./assets/zone-see.jpg" alt="Seeplätze Detailansicht">
                   <div class="pitch-detail-overlay">
-                    <button type="button" class="pitch-point" data-pitch-number="1" style="left: 10%; top: 12%;">1</button>
-                    <button type="button" class="pitch-point" data-pitch-number="2" style="left: 20.53%; top: 14.08%;">2</button>
-                    <button type="button" class="pitch-point" data-pitch-number="3" style="left: 31.94%; top: 18.07%;">3</button>
-                    <button type="button" class="pitch-point" data-pitch-number="4" style="left: 42.17%; top: 21.25%;">4</button>
-                    <button type="button" class="pitch-point" data-pitch-number="5" style="left: 52.26%; top: 21.52%;">5</button>
-                    <button type="button" class="pitch-point" data-pitch-number="6" style="left: 61.95%; top: 20.99%;">6</button>
-                    <button type="button" class="pitch-point" data-pitch-number="7" style="left: 69.78%; top: 23.91%;">7</button>
-                    <button type="button" class="pitch-point" data-pitch-number="8" style="left: 78.41%; top: 26.03%;">8</button>
-                    <button type="button" class="pitch-point" data-pitch-number="9" style="left: 86.24%; top: 36.92%;">9</button>
-                    <button type="button" class="pitch-point" data-pitch-number="10" style="left: 74.03%; top: 55.77%;">10</button>
-                    <button type="button" class="pitch-point" data-pitch-number="11" style="left: 65.8%; top: 53.38%;">11</button>
-                    <button type="button" class="pitch-point" data-pitch-number="12" style="left: 55.97%; top: 52.32%;">12</button>
-                    <button type="button" class="pitch-point" data-pitch-number="13" style="left: 47.61%; top: 50.99%;">13</button>
-                    <button type="button" class="pitch-point" data-pitch-number="14" style="left: 37.12%; top: 50.99%;">14</button>
-                    <button type="button" class="pitch-point" data-pitch-number="15" style="left: 25.84%; top: 47.54%;">15</button>
-                    <button type="button" class="pitch-point" data-pitch-number="16" style="left: 17.21%; top: 43.29%;">16</button>
-                    <button type="button" class="pitch-point" data-pitch-number="17" style="left: 15.08%; top: 58.16%;">17</button>
-                    <button type="button" class="pitch-point" data-pitch-number="18" style="left: 24.51%; top: 62.14%;">18</button>
-                    <button type="button" class="pitch-point" data-pitch-number="19" style="left: 36.19%; top: 65.59%;">19</button>
-                    <button type="button" class="pitch-point" data-pitch-number="20" style="left: 44.42%; top: 67.72%;">20</button>
-                    <button type="button" class="pitch-point" data-pitch-number="21" style="left: 53.72%; top: 68.25%;">21</button>
-                    <button type="button" class="pitch-point" data-pitch-number="22" style="left: 61.82%; top: 69.31%;">22</button>
-                    <button type="button" class="pitch-point" data-pitch-number="23" style="left: 72.57%; top: 71.7%;">23</button>
-                    <button type="button" class="pitch-point" data-pitch-number="24" style="left: 82%; top: 84%;">24</button>
-                    <button type="button" class="pitch-point" data-pitch-number="25" style="left: 83.06%; top: 67.19%;">25</button>
-                    <button type="button" class="pitch-point" data-pitch-number="26" style="left: 7.65%; top: 40.11%;">26</button>
+                    <button type="button" class="pitch-point" data-pitch-number="1" style="left: 18.52%; top: 22.86%;">1</button>
+                    <button type="button" class="pitch-point" data-pitch-number="2" style="left: 26.64%; top: 24.49%;">2</button>
+                    <button type="button" class="pitch-point" data-pitch-number="3" style="left: 35.44%; top: 27.61%;">3</button>
+                    <button type="button" class="pitch-point" data-pitch-number="4" style="left: 43.33%; top: 30.1%;">4</button>
+                    <button type="button" class="pitch-point" data-pitch-number="5" style="left: 51.11%; top: 30.31%;">5</button>
+                    <button type="button" class="pitch-point" data-pitch-number="6" style="left: 58.59%; top: 29.9%;">6</button>
+                    <button type="button" class="pitch-point" data-pitch-number="7" style="left: 64.62%; top: 32.18%;">7</button>
+                    <button type="button" class="pitch-point" data-pitch-number="8" style="left: 71.28%; top: 33.84%;">8</button>
+                    <button type="button" class="pitch-point" data-pitch-number="9" style="left: 77.32%; top: 42.36%;">9</button>
+                    <button type="button" class="pitch-point" data-pitch-number="10" style="left: 67.9%; top: 57.11%;">10</button>
+                    <button type="button" class="pitch-point" data-pitch-number="11" style="left: 61.55%; top: 55.24%;">11</button>
+                    <button type="button" class="pitch-point" data-pitch-number="12" style="left: 53.97%; top: 54.41%;">12</button>
+                    <button type="button" class="pitch-point" data-pitch-number="13" style="left: 47.53%; top: 53.37%;">13</button>
+                    <button type="button" class="pitch-point" data-pitch-number="14" style="left: 39.44%; top: 53.37%;">14</button>
+                    <button type="button" class="pitch-point" data-pitch-number="15" style="left: 30.74%; top: 50.67%;">15</button>
+                    <button type="button" class="pitch-point" data-pitch-number="16" style="left: 24.08%; top: 47.34%;">16</button>
+                    <button type="button" class="pitch-point" data-pitch-number="17" style="left: 22.44%; top: 58.98%;">17</button>
+                    <button type="button" class="pitch-point" data-pitch-number="18" style="left: 29.71%; top: 62.09%;">18</button>
+                    <button type="button" class="pitch-point" data-pitch-number="19" style="left: 38.72%; top: 64.79%;">19</button>
+                    <button type="button" class="pitch-point" data-pitch-number="20" style="left: 45.07%; top: 66.45%;">20</button>
+                    <button type="button" class="pitch-point" data-pitch-number="21" style="left: 52.24%; top: 66.87%;">21</button>
+                    <button type="button" class="pitch-point" data-pitch-number="22" style="left: 58.49%; top: 67.7%;">22</button>
+                    <button type="button" class="pitch-point" data-pitch-number="23" style="left: 66.78%; top: 69.57%;">23</button>
+                    <button type="button" class="pitch-point" data-pitch-number="24" style="left: 74.05%; top: 79.19%;">24</button>
+                    <button type="button" class="pitch-point" data-pitch-number="25" style="left: 74.86%; top: 66.04%;">25</button>
+                    <button type="button" class="pitch-point" data-pitch-number="26" style="left: 16.71%; top: 44.85%;">26</button>
                   </div>
                 </div>
               </template>
