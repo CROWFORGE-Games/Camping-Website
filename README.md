@@ -79,7 +79,6 @@ Buchungsanfragen und Kontaktanfragen werden intern gespeichert.
 
 Wichtig:
 
-- keine SMTP-Konfiguration nötig
 - Anfragen landen im Backend
 - Kontaktanfragen sind in der Admin-Konsole sichtbar
 - Buchungen und Kontaktanfragen können optional Push-Benachrichtigungen auslösen
@@ -90,7 +89,19 @@ Alle Daten (Anfragen, Preise, Stellplätze, Einstellungen, Seiteninhalte, Push-A
 Firestore, gemeinsam mit der Camping-App. Datenmodell und
 Emulator-Setup: siehe `docs/FIRESTORE.md` im Repo **Camping-App**.
 
-Wenn `Resend` konfiguriert ist, wird zusätzlich eine E-Mail mit Anfrageart und Formulardaten versendet.
+## E-Mail (SMTP)
+
+Mails gehen per SMTP über das Postfach des Campingplatzes beim Hoster (`lib/mailer.js`).
+Bei jeder Website-Anfrage:
+
+- Benachrichtigung an `bookingRecipientEmail` (Einstellungen), „Antworten“ geht direkt an den Gast
+- Eingangsbestätigung an den Gast, „Antworten“ geht an `bookingRecipientEmail`
+- Ergebnis steht an der Anfrage (`mail.notify`, `mail.guest`: `sent` | `failed` | `disabled`) und wird in der App angezeigt
+
+Variablen: `SMTP_HOST`, `SMTP_PORT` (465 SSL / 587 STARTTLS), `SMTP_USER`, `SMTP_PASS` (Secret),
+optional `MAIL_FROM` (Standard `SMTP_USER`) und `MAIL_FROM_NAME`. Ohne diese Werte wird nichts versendet (Status `disabled`).
+
+Spamschutz: Honeypot-Feld `website` (per `script.js` eingefügt) plus Rate-Limit pro IP.
 
 ## Push-Benachrichtigungen
 

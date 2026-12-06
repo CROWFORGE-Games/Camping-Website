@@ -346,17 +346,9 @@ const renderUsers = () => {
 
 const renderSettings = () => {
   const settings = state.bootstrap.settings;
-  const smtp = settings.smtp || {};
   settingsForm.siteName.value = settings.siteName || "";
   settingsForm.bookingPhone.value = settings.bookingPhone || "";
   settingsForm.bookingRecipientEmail.value = settings.bookingRecipientEmail || "";
-  settingsForm.smtpHost.value = smtp.host || "";
-  settingsForm.smtpPort.value = smtp.port || 587;
-  settingsForm.smtpUser.value = smtp.user || "";
-  settingsForm.smtpPass.value = smtp.pass || "";
-  settingsForm.smtpFromEmail.value = smtp.fromEmail || "";
-  settingsForm.smtpFromName.value = smtp.fromName || "";
-  settingsForm.smtpSecure.checked = Boolean(smtp.secure);
 };
 
 const renderPageSelector = () => {
@@ -553,15 +545,6 @@ settingsForm.addEventListener("submit", async (event) => {
       siteName: formData.get("siteName"),
       bookingPhone: formData.get("bookingPhone"),
       bookingRecipientEmail: formData.get("bookingRecipientEmail"),
-      smtp: {
-        host: formData.get("smtpHost"),
-        port: Number(formData.get("smtpPort") || 587),
-        user: formData.get("smtpUser"),
-        pass: formData.get("smtpPass"),
-        fromEmail: formData.get("smtpFromEmail"),
-        fromName: formData.get("smtpFromName"),
-        secure: formData.get("smtpSecure") === "on",
-      },
     }),
   });
 
