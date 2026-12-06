@@ -377,6 +377,9 @@ const TEXT_TRANSLATIONS = {
   "Reisezeitraum": "Travel period",
   "Detailansicht": "Detail view",
   "Detailansicht öffnen": "Open detail view",
+  "Zonenwahl": "Choose a zone",
+  "Stellplätze und Bereiche": "Pitches and areas",
+  "Zone auf der Karte oder in der Liste wählen, um alle Stellplätze im Detail zu sehen.": "Pick a zone on the map or in the list to see all its pitches in detail.",
   "Schließen": "Close",
   // Aktivitäten-Seite / index Übersichtskarten
   "Aktivitäten": "Activities",
@@ -400,6 +403,8 @@ const ATTRIBUTE_TRANSLATIONS = {
   "Wiese 2 Detailansicht": "Wiese 2 detailed view",
   "Wiese 3 Detailansicht": "Wiese 3 detailed view",
   "Seeplätze Detailansicht": "Lake pitches detailed view",
+  "Luftbild des Hiasen Hofs am Thiersee": "Aerial view of Hiasen Hof at Lake Thiersee",
+  "Zonen": "Zones",
   "Suche freie Plätze": "Searching free pitches",
   // Karte / Accessibility
   "Karte Hiasen Hof": "Map Hiasen Hof",
@@ -862,6 +867,26 @@ const renderBookingPitchOptions = () => {
     .join("");
 };
 
+const getZoneAvailability = (pitches) => {
+  const freeCount = pitches.filter((pitch) => pitch.status === "free").length;
+  let state = "is-good";
+  if (freeCount === 0) {
+    state = "is-full";
+  } else if (freeCount / pitches.length <= 0.4) {
+    state = "is-low";
+  }
+  const text =
+    freeCount === 0
+      ? t("Keine freien Plätze", "No free pitches")
+      : `${t("Noch", "Still")} ${freeCount} ${t("freie", "free")} ${freeCount === 1 ? t("Platz", "pitch") : t("Plätze", "pitches")}`;
+  return { freeCount, state, text };
+};
+
+const formatZoneRange = (pitches) =>
+  pitches.length > 0
+    ? `${t("Plätze", "Pitches")} ${pitches[0].number} ${t("bis", "to")} ${pitches[pitches.length - 1].number}`
+    : t("Keine aktiven Plätze", "No active pitches");
+
 const renderSitePlan = () => {
   const groups = groupedPitches();
   const zoneSelectors = [
@@ -872,48 +897,53 @@ const renderSitePlan = () => {
   ];
 
   zoneSelectors.forEach(({ zone, selector }) => {
-    const section = document.querySelector(selector);
-
-    if (!section) {
-      return;
-    }
-
+    const sections = Array.from(document.querySelectorAll(selector));
     const pitches = groups.get(zone) || [];
-    const info = section.querySelector(".zone-header p");
-    const grid = section.querySelector(".pitch-grid");
-    const freeCountLabel = section.querySelector(".availability-zone-count");
-    const freeCount = pitches.filter((pitch) => pitch.status === "free").length;
+    const countLabels = [
+      ...sections.map((section) => section.querySelector(".availability-zone-count")),
+      ...document.querySelectorAll(`[data-zone-count="${zone}"]`),
+    ].filter(Boolean);
 
-    if (info) {
-      info.textContent =
-        pitches.length > 0
-          ? `${t("Plätze", "Pitches")} ${pitches[0].number} ${t("bis", "to")} ${pitches[pitches.length - 1].number}`
-          : t("Keine aktiven Plätze", "No active pitches");
-    }
+    sections.forEach((section) => {
+      const info = section.querySelector(".zone-header p");
+      const grid = section.querySelector(".pitch-grid");
 
-    if (freeCountLabel) {
+      if (info) {
+        info.textContent = formatZoneRange(pitches);
+      }
+
+      if (grid) {
+        grid.innerHTML = pitches.map((pitch) => `<li>${pitch.number}</li>`).join("");
+      }
+    });
+
+    countLabels.forEach((freeCountLabel) => {
       freeCountLabel.classList.remove("is-good", "is-low", "is-full", "is-loading");
       if (pitches.length === 0) {
         freeCountLabel.classList.add("is-loading");
         freeCountLabel.textContent = t("Suche freie Plätze", "Searching free pitches");
-      } else {
-        if (freeCount === 0) {
-          freeCountLabel.classList.add("is-full");
-        } else if (freeCount / pitches.length <= 0.4) {
-          freeCountLabel.classList.add("is-low");
-        } else {
-          freeCountLabel.classList.add("is-good");
-        }
-        freeCountLabel.textContent =
-          freeCount === 0
-            ? t("Keine freien Plätze", "No free pitches")
-            : `${t("Noch", "Still")} ${freeCount} ${t("freie", "free")} ${freeCount === 1 ? t("Platz", "pitch") : t("Plätze", "pitches")}`;
+        return;
       }
-    }
+      const { state, text } = getZoneAvailability(pitches);
+      freeCountLabel.classList.add(state);
+      freeCountLabel.textContent = text;
+    });
+  });
+};
 
-    if (grid) {
-      grid.innerHTML = pitches.map((pitch) => `<li>${pitch.number}</li>`).join("");
-    }
+const bindZoneHighlight = () => {
+  document.querySelectorAll(".zone-plan").forEach((plan) => {
+    const setActive = (zone) => {
+      plan.querySelectorAll("[data-zone]").forEach((node) => {
+        node.classList.toggle("is-active", Boolean(zone) && node.dataset.zone === zone);
+      });
+    };
+    plan.querySelectorAll("[data-zone]").forEach((node) => {
+      node.addEventListener("pointerenter", () => setActive(node.dataset.zone));
+      node.addEventListener("pointerleave", () => setActive(null));
+      node.addEventListener("focusin", () => setActive(node.dataset.zone));
+      node.addEventListener("focusout", () => setActive(null));
+    });
   });
 };
 
@@ -1085,14 +1115,53 @@ const openPitchDetail = (zone, isReadonly) => {
   pitchDetailModal.hidden = false;
   document.body.style.overflow = "hidden";
   pitchDetailTitle.textContent = zoneMeta.title || "Stellplätze";
-  pitchDetailSubtitle.textContent = zoneMeta.subtitle || "Bereich";
+  pitchDetailSubtitle.textContent = pitches.length > 0 ? formatZoneRange(pitches) : zoneMeta.subtitle || "Bereich";
   pitchDetailMap.className = `pitch-detail-map is-zone-${zone}`;
   pitchDetailMap.innerHTML = "";
 
-  const note = document.createElement("p");
-  note.className = "pitch-detail-note";
-  note.textContent = zoneMeta.note || "Detailansicht";
-  pitchDetailMap.appendChild(note);
+  const tabs = document.createElement("div");
+  tabs.className = "pitch-detail-tabs";
+  tabs.setAttribute("role", "tablist");
+  tabs.setAttribute("aria-label", t("Zone wählen", "Choose zone"));
+  ["wiese1", "wiese2", "wiese3", "see"].forEach((tabZone) => {
+    const tabPitches = groups.get(tabZone) || [];
+    if (tabPitches.length === 0) {
+      return;
+    }
+    const { freeCount, state } = getZoneAvailability(tabPitches);
+    const tab = document.createElement("button");
+    tab.type = "button";
+    tab.className = `pitch-detail-tab ${state}`;
+    tab.setAttribute("role", "tab");
+    tab.setAttribute("aria-selected", String(tabZone === zone));
+    tab.classList.toggle("is-active", tabZone === zone);
+    const tabName = document.createElement("span");
+    tabName.textContent = getZoneDisplayName(tabZone);
+    const tabCount = document.createElement("small");
+    tabCount.textContent = `${freeCount} ${t("frei", "free")}`;
+    tab.append(tabName, tabCount);
+    tab.addEventListener("click", () => {
+      if (tabZone !== activeDetailZone) {
+        openPitchDetail(tabZone, isReadonly);
+      }
+    });
+    tabs.appendChild(tab);
+  });
+  pitchDetailMap.appendChild(tabs);
+
+  const stats = document.createElement("div");
+  stats.className = "pitch-detail-stats";
+  [
+    { status: "free", label: t("Frei", "Free") },
+    { status: "reserved", label: t("Reserviert", "Reserved") },
+    { status: "occupied", label: t("Besetzt", "Occupied") },
+  ].forEach(({ status, label }) => {
+    const chip = document.createElement("span");
+    chip.className = `status-chip ${status}`;
+    chip.textContent = `${pitches.filter((pitch) => pitch.status === status).length} ${label}`;
+    stats.appendChild(chip);
+  });
+  pitchDetailMap.appendChild(stats);
 
   if (!isReadonly) {
     const anyPitchButton = document.createElement("button");
@@ -3062,6 +3131,8 @@ const init = async () => {
   syncFormDatesToAvailability();
   await refreshPublicData();
   closePitchDetail();
+  bindZoneHighlight();
+
   zoneDetailTriggers.forEach((trigger) => {
     trigger.addEventListener("click", () => {
       const zone = trigger.dataset.zoneDetailTrigger;
