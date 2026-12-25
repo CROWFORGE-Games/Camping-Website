@@ -478,3 +478,6 @@ tbody select {
 .menu-link { display: block; text-decoration: none; }
 .app-hint { margin-top: 1rem; color: var(--text-soft, #51676d); }
 .app-hint a { color: inherit; font-weight: 600; }
+
+/* Aussehen der Bereiche kommt aus settings-editor.js */
+#settings-editor { max-width: 44rem; }

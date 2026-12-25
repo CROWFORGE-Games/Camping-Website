@@ -15,7 +15,6 @@ const pageSelector = document.querySelector("#page-selector");
 const pageStatus = document.querySelector("#page-status");
 const contentFields = document.querySelector("#content-fields");
 const contentImages = document.querySelector("#content-images");
-const settingsForm = document.querySelector("#settings-form");
 const settingsStatus = document.querySelector("#settings-status");
 const userForm = document.querySelector("#user-form");
 const userStatus = document.querySelector("#user-status");
@@ -74,6 +73,7 @@ const setSection = (sectionName) => {
     section.classList.toggle("hidden", section.id !== `section-${sectionName}`);
   });
   if (sectionName === "prices") openAdminPriceEditor();
+  if (sectionName === "settings") openSettingsEditor();
 };
 
 // Preise & Regeln – derselbe Editor wie in der App (price-editor.js)
@@ -365,18 +365,26 @@ const renderUsers = () => {
     .join("");
 };
 
-const GUEST_MAIL_FIELDS = ["guestMailSubjectDe", "guestMailTextDe", "guestMailSubjectEn", "guestMailTextEn"];
-
-const renderSettings = () => {
-  const settings = state.bootstrap.settings;
-  settingsForm.siteName.value = settings.siteName || "";
-  settingsForm.bookingPhone.value = settings.bookingPhone || "";
-  settingsForm.bookingRecipientEmail.value = settings.bookingRecipientEmail || "";
-  GUEST_MAIL_FIELDS.forEach((key) => {
-    settingsForm[key].value = settings[key] || "";
-  });
-  const placeholders = document.querySelector("#guest-mail-placeholders");
-  if (placeholders) placeholders.textContent = (state.bootstrap.guestMailPlaceholders || []).join(", ");
+// Einstellungen – derselbe Editor (settings-editor.js) wie in der App und auf der Website
+let settingsEditor = null;
+const openSettingsEditor = async () => {
+  if (!settingsEditor) {
+    settingsEditor = window.SettingsEditor.mount(document.querySelector("#settings-editor"), {
+      load: () => api("/api/admin/settings"),
+      save: (changes) => api("/api/admin/settings", { method: "PUT", body: JSON.stringify(changes) }),
+      onSettings: (settings) => {
+        if (state.bootstrap) state.bootstrap.settings = settings;
+      },
+      changePassword: (currentPassword, newPassword) =>
+        api("/api/admin/account/password", { method: "PATCH", body: JSON.stringify({ currentPassword, newPassword }) }),
+    });
+  }
+  try {
+    await settingsEditor.refresh();
+    settingsStatus.textContent = "";
+  } catch (error) {
+    settingsStatus.textContent = `Einstellungen konnten nicht geladen werden: ${error.message}`;
+  }
 };
 
 // ─── Website-Inhalte (strukturiert: nur Abweichungen von der Vorlage) ─────────
@@ -523,7 +531,6 @@ const refreshBootstrap = async () => {
   renderBookings();
   renderPitches();
   renderUsers();
-  renderSettings();
   await loadContent();
   renderPageSelector();
   renderContentEditor();
@@ -624,33 +631,6 @@ document.querySelector("#save-content").addEventListener("click", async () => {
   } catch (error) {
     pageStatus.textContent = `Nicht gespeichert: ${error.message}`;
   }
-});
-
-document.querySelector("#guest-mail-reset")?.addEventListener("click", () => {
-  const defaults = state.bootstrap?.guestMailDefaults || {};
-  GUEST_MAIL_FIELDS.forEach((key) => {
-    settingsForm[key].value = defaults[key] || "";
-  });
-  settingsStatus.textContent = "Standardtext eingesetzt – zum Übernehmen speichern.";
-});
-
-settingsForm.addEventListener("submit", async (event) => {
-  event.preventDefault();
-  settingsStatus.textContent = "";
-
-  const formData = new FormData(settingsForm);
-  await api("/api/admin/settings", {
-    method: "PUT",
-    body: JSON.stringify({
-      siteName: formData.get("siteName"),
-      bookingPhone: formData.get("bookingPhone"),
-      bookingRecipientEmail: formData.get("bookingRecipientEmail"),
-      ...Object.fromEntries(GUEST_MAIL_FIELDS.map((key) => [key, formData.get(key) || ""])),
-    }),
-  });
-
-  settingsStatus.textContent = "Einstellungen gespeichert.";
-  await refreshBootstrap();
 });
 
 userForm.addEventListener("submit", async (event) => {

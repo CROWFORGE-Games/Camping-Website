@@ -145,29 +145,12 @@
           <section class="panel section-view hidden" id="section-settings">
             <div class="panel-head">
               <div>
-                <p class="eyebrow">Steuerung</p>
+                <p class="eyebrow">Gleich wie in der App</p>
                 <h1>Einstellungen</h1>
               </div>
             </div>
-            <form class="stack" id="settings-form">
-              <div class="grid-two">
-                <label><span>Website-Name</span><input type="text" name="siteName" /></label>
-                <label><span>Telefon</span><input type="text" name="bookingPhone" /></label>
-                <label><span>Buchungs-E-Mail</span><input type="email" name="bookingRecipientEmail" /></label>
-              </div>
-              <h2>Bestätigungsmail an Gäste</h2>
-              <p class="muted">Geht automatisch an jeden, der auf der Website eine Anfrage sendet, in der Sprache des Formulars.
-                Platzhalter: <span id="guest-mail-placeholders"></span>. Leeres Feld = Standardtext.</p>
-              <div class="grid-two">
-                <label><span>Betreff (Deutsch)</span><input type="text" name="guestMailSubjectDe" maxlength="200" /></label>
-                <label><span>Betreff (Englisch)</span><input type="text" name="guestMailSubjectEn" maxlength="200" /></label>
-                <label><span>Text (Deutsch)</span><textarea name="guestMailTextDe" rows="14" maxlength="5000"></textarea></label>
-                <label><span>Text (Englisch)</span><textarea name="guestMailTextEn" rows="14" maxlength="5000"></textarea></label>
-              </div>
-              <button type="button" class="secondary" id="guest-mail-reset">Standardtext einsetzen</button>
-              <button type="submit">Einstellungen speichern</button>
-              <p class="status" id="settings-status"></p>
-            </form>
+            <div id="settings-editor"></div>
+            <p class="status" id="settings-status"></p>
           </section>
 
           <section class="panel section-view hidden" id="section-users">
@@ -211,6 +194,7 @@
 
     <script src="/pricing.js" defer></script>
     <script src="/price-editor.js" defer></script>
+    <script src="/settings-editor.js" defer></script>
     <script src="/admin/app.js" defer></script>
   </body>
 </html>
