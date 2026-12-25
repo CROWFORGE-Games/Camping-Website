@@ -11,8 +11,6 @@ param(
   [string]$FirestoreDatabaseId = "",
   [Parameter(Mandatory = $true)][string]$FirebaseWebApiKey,
   [string]$AdminEmail = "",
-  [string]$BookingRecipientEmail = "info@hiasenhof-thiersee.at",
-  [string]$BookingPhone = "+43 664 885 305 24",
   # E-Mail per SMTP über das Postfach beim Hoster (all-inkl: Server aus der KAS-Übersicht des Postfachs)
   [string]$SmtpHost = "",
   [string]$SmtpPort = "465",
@@ -58,8 +56,6 @@ $envVars = [ordered]@{
   FIREBASE_WEB_API_KEY = "$FirebaseWebApiKey"
   STORAGE_BUCKET = "$BucketName"
   ADMIN_EMAIL = "$AdminEmail"
-  BOOKING_RECIPIENT_EMAIL = "$BookingRecipientEmail"
-  BOOKING_PHONE = "$BookingPhone"
   SMTP_HOST = "$SmtpHost"
   SMTP_PORT = "$SmtpPort"
   SMTP_USER = "$SmtpUser"

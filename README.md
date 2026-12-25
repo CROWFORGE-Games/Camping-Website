@@ -49,7 +49,7 @@ weitere Benutzer in der Admin-App unter `Benutzer`. Es gibt keine Standard-Passw
 - `Preise`: synchron gepflegte Preisdaten für Website und Buchung
 - `Stellplätze`: Plätze hinzufügen, entfernen, aktivieren, Status ändern
 - `Website-Inhalte`: HTML-Seiten direkt bearbeiten
-- `Einstellungen`: Kontakt-E-Mail, Telefon, Website-Name
+- `Einstellungen`: Name & Kontakt, Belege, Absender & Kopie, Bestätigungsmail, Passwort. Derselbe Editor wie in der Camping-App und im Dialog auf der Website (`lib/settings-editor.js`, Felder und Standardwerte in `lib/settings.js`; beide Dateien in beiden Repos gleich halten)
 - `Benutzer`: weitere berechtigte Personen anlegen
 
 ### Öffentliche Website

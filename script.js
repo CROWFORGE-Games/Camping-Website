@@ -1666,6 +1666,7 @@ const submitContactRequest = async () => {
 
 // Preis-Editor (gemeinsam mit der App) nur bei Bedarf laden
 let publicPriceEditor = null;
+let publicSettingsEditor = null;
 const loadScriptOnce = (src, ready) => new Promise((resolve, reject) => {
   if (ready()) {
     resolve();
@@ -2338,41 +2339,11 @@ const editorHtml = `
   <div class="site-editor-modal" id="site-settings-modal" data-editor-ui hidden>
     <div class="site-editor-modal-backdrop" data-settings-close></div>
     <div class="site-editor-modal-dialog">
-      <h3>Einstellungen</h3>
-      <label class="site-editor-field">
-        <span>Kontakt-E-Mail f&uuml;r Fu&szlig;zeile und Kontakt</span>
-        <input type="email" id="site-settings-booking-email" placeholder="info@hiasenhof-thiersee.at" required />
-      </label>
-      <label class="site-editor-field">
-        <span>Telefon f&uuml;r Fu&szlig;zeile und Kontakt</span>
-        <input type="tel" id="site-settings-booking-phone" placeholder="+43 664 885 305 24" required />
-      </label>
-      <label class="site-editor-field">
-        <span>Absendername f&uuml;r E-Mails</span>
-        <input type="text" id="site-settings-sender-name" placeholder="Camping" required />
-      </label>
-      <div class="site-editor-settings-section">
-        <h4>Admin-Passwort ändern</h4>
-        <label class="site-editor-field">
-          <span>Aktuelles Passwort</span>
-          <input type="password" id="site-settings-current-password" autocomplete="current-password" />
-          <small class="site-editor-field-error" id="site-settings-current-password-error" hidden></small>
-        </label>
-        <label class="site-editor-field">
-          <span>Neues Passwort</span>
-          <input type="password" id="site-settings-new-password" autocomplete="new-password" />
-        </label>
-        <label class="site-editor-field">
-          <span>Neues Passwort wiederholen</span>
-          <input type="password" id="site-settings-confirm-password" autocomplete="new-password" />
-        </label>
-        <button type="button" id="site-settings-change-password"><span data-button-label>Passwort ändern</span></button>
+      <div class="site-editor-modal-header">
+        <h3>Einstellungen</h3>
+        <button type="button" class="set-btn" data-settings-close>Schlie&szlig;en</button>
       </div>
-      <p class="footer-note">Kontakt- und Buchungsanfragen werden intern gespeichert und sind in der Admin-Konsole sichtbar.</p>
-      <div class="site-editor-modal-actions">
-        <button type="button" id="site-settings-cancel" data-settings-close>Abbrechen</button>
-        <button type="button" id="site-settings-save">Speichern</button>
-      </div>
+      <div id="site-settings-editor"></div>
     </div>
   </div>
   <div class="site-editor-modal" id="site-contact-requests-modal" data-editor-ui hidden>
@@ -3482,15 +3453,6 @@ const initPublicEditor = async () => {
   const settingsModal = document.querySelector("#site-settings-modal");
   const contactRequestsModal = document.querySelector("#site-contact-requests-modal");
   const detailSaveButton = ensurePitchDetailSaveButton();
-  const bookingEmailInput = document.querySelector("#site-settings-booking-email");
-  const bookingPhoneInput = document.querySelector("#site-settings-booking-phone");
-  const senderNameInput = document.querySelector("#site-settings-sender-name");
-  const currentPasswordInput = document.querySelector("#site-settings-current-password");
-  const currentPasswordError = document.querySelector("#site-settings-current-password-error");
-  const newPasswordInput = document.querySelector("#site-settings-new-password");
-  const confirmPasswordInput = document.querySelector("#site-settings-confirm-password");
-  const changePasswordButton = document.querySelector("#site-settings-change-password");
-
   const setButtonLoading = (button, isLoading) => {
     if (!button) {
       return;
@@ -3505,22 +3467,6 @@ const initPublicEditor = async () => {
     button.disabled = isLoading;
     button.dataset.loading = isLoading ? "true" : "false";
     labelTarget.textContent = isLoading ? `${labelTarget.dataset.defaultLabel}...` : labelTarget.dataset.defaultLabel;
-  };
-
-  const clearPasswordInputs = () => {
-    if (currentPasswordInput) {
-      currentPasswordInput.value = "";
-    }
-    if (currentPasswordError) {
-      currentPasswordError.textContent = "";
-      currentPasswordError.hidden = true;
-    }
-    if (newPasswordInput) {
-      newPasswordInput.value = "";
-    }
-    if (confirmPasswordInput) {
-      confirmPasswordInput.value = "";
-    }
   };
 
   const loadAdminBootstrap = async () => {
@@ -3599,7 +3545,7 @@ const initPublicEditor = async () => {
   document.querySelectorAll("[data-settings-close]").forEach((button) =>
     button.addEventListener("click", () => {
       settingsModal.hidden = true;
-      clearPasswordInputs();
+      publicSettingsEditor?.collapse();
     }),
   );
   document.querySelectorAll("[data-contact-requests-close]").forEach((button) =>
@@ -3757,103 +3703,25 @@ const initPublicEditor = async () => {
     }
   });
 
-  settingsButton.addEventListener("click", () => {
-    bookingEmailInput.value =
-      bootstrapData.settings.bookingRecipientEmail || defaultBootstrap.settings.bookingRecipientEmail;
-    bookingPhoneInput.value = bootstrapData.settings.bookingPhone || defaultBootstrap.settings.bookingPhone;
-    senderNameInput.value = bootstrapData.settings.senderName || defaultBootstrap.settings.senderName;
-    clearPasswordInputs();
+  // Derselbe Editor (settings-editor.js) wie in der App und unter /admin
+  settingsButton.addEventListener("click", async () => {
     settingsModal.hidden = false;
-  });
-
-  document.querySelector("#site-settings-save").addEventListener("click", async () => {
-    const bookingRecipientEmail = String(bookingEmailInput.value || "").trim();
-    const bookingPhone = String(bookingPhoneInput.value || "").trim();
-    const senderName = String(senderNameInput.value || "").trim();
-    const requiredSettings = [bookingRecipientEmail, bookingPhone, senderName];
-    if (requiredSettings.some((value) => !String(value || "").trim())) {
-      const status = document.querySelector("#site-editor-status");
-      if (status) {
-        status.textContent = "Bitte alle Pflichtfelder in den Einstellungen ausfüllen.";
-      }
-      return;
-    }
-    const result = await publicApi("/api/admin/settings", {
-      method: "PUT",
-      body: JSON.stringify({ bookingRecipientEmail, bookingPhone, senderName }),
-    });
-    bootstrapData.settings = {
-      ...bootstrapData.settings,
-      ...(result.settings || {}),
-    };
-    updateContactLinks();
-    settingsModal.hidden = true;
-    const status = document.querySelector("#site-editor-status");
-    if (status) {
-      status.textContent = "Einstellungen gespeichert.";
-    }
-  });
-
-  changePasswordButton?.addEventListener("click", async () => {
-    const currentPassword = String(currentPasswordInput?.value || "");
-    const newPassword = String(newPasswordInput?.value || "");
-    const confirmPassword = String(confirmPasswordInput?.value || "");
-    const status = document.querySelector("#site-editor-status");
-
-    if (!currentPassword || !newPassword || !confirmPassword) {
-      if (currentPasswordError) {
-        currentPasswordError.textContent = "";
-        currentPasswordError.hidden = true;
-      }
-      if (status) {
-        status.textContent = "Bitte alle Passwort-Felder ausfüllen.";
-      }
-      return;
-    }
-
-    if (newPassword !== confirmPassword) {
-      if (currentPasswordError) {
-        currentPasswordError.textContent = "";
-        currentPasswordError.hidden = true;
-      }
-      if (status) {
-        status.textContent = "Die neuen Passwörter stimmen nicht überein.";
-      }
-      return;
-    }
-
     try {
-      setButtonLoading(changePasswordButton, true);
-      if (currentPasswordError) {
-        currentPasswordError.textContent = "";
-        currentPasswordError.hidden = true;
-      }
-      if (status) {
-        status.textContent = "Admin-Passwort wird geändert.";
-      }
-
-      await publicApi("/api/admin/account/password", {
-        method: "PATCH",
-        body: JSON.stringify({ currentPassword, newPassword }),
+      await loadScriptOnce("/settings-editor.js", () => window.SettingsEditor);
+      publicSettingsEditor ||= window.SettingsEditor.mount(document.querySelector("#site-settings-editor"), {
+        load: () => publicApi("/api/admin/settings"),
+        save: (changes) => publicApi("/api/admin/settings", { method: "PUT", body: JSON.stringify(changes) }),
+        onSettings: (settings) => {
+          bootstrapData.settings = { ...bootstrapData.settings, ...settings };
+          updateContactLinks();
+        },
+        changePassword: (currentPassword, newPassword) =>
+          publicApi("/api/admin/account/password", { method: "PATCH", body: JSON.stringify({ currentPassword, newPassword }) }),
       });
-
-      clearPasswordInputs();
-      if (status) {
-        status.textContent = "Admin-Passwort gespeichert.";
-      }
+      await publicSettingsEditor.refresh();
     } catch (error) {
-      const message = error.message || "Admin-Passwort konnte nicht geändert werden.";
-      const isCurrentPasswordError =
-        /aktuelle Passwort/i.test(message) || /nicht korrekt/i.test(message) || /ungültig/i.test(message);
-      if (currentPasswordError) {
-        currentPasswordError.textContent = isCurrentPasswordError ? message : "";
-        currentPasswordError.hidden = !isCurrentPasswordError;
-      }
-      if (status) {
-        status.textContent = message;
-      }
-    } finally {
-      setButtonLoading(changePasswordButton, false);
+      settingsModal.hidden = true;
+      setEditorStatusMessage(`Einstellungen konnten nicht geladen werden: ${error.message}`);
     }
   });
 

@@ -17,7 +17,8 @@ const webPush = require("web-push");
 
 const repo = require("./lib/repo");
 const mailer = require("./lib/mailer");
-const { GUEST_MAIL_KEYS, GUEST_MAIL_DEFAULTS, GUEST_MAIL_PLACEHOLDERS, guestMailWithDefaults, renderGuestMail } = require("./lib/guest-mail");
+const { GUEST_MAIL_DEFAULTS, GUEST_MAIL_PLACEHOLDERS, renderGuestMail } = require("./lib/guest-mail");
+const { DEFAULT_SETTINGS, resolveSettings, pickSettings } = require("./lib/settings");
 const authService = require("./lib/auth");
 const content = require("./lib/content");
 const { createLageplanPdf } = require("./lib/lageplan-pdf");
@@ -50,9 +51,6 @@ const parseBooleanEnv = (value, fallback = false) => {
 const PORT = Number(process.env.PORT || 3001);
 // Login mit „admin“ statt E-Mail → diese Adresse
 const ADMIN_EMAIL = String(process.env.ADMIN_EMAIL || "").trim();
-const BOOKING_RECIPIENT_EMAIL = process.env.BOOKING_RECIPIENT_EMAIL || "info@hiasenhof-thiersee.at";
-const BOOKING_PHONE = process.env.BOOKING_PHONE || "+43 664 885 305 24";
-const MAIL_FROM_NAME = String(process.env.MAIL_FROM_NAME || "Hiasen Hof").trim();
 const VAPID_PUBLIC_KEY = process.env.VAPID_PUBLIC_KEY || "";
 const VAPID_PRIVATE_KEY = process.env.VAPID_PRIVATE_KEY || "";
 const TRUST_PROXY = Number(process.env.TRUST_PROXY || 0);
@@ -318,26 +316,9 @@ const sortPitches = (pitches) =>
 
 // ─── Daten aus Firestore (mit Defaults) ──────────────────────────────────────
 
-const SETTING_KEYS = ["siteName", "bookingRecipientEmail", "bookingPhone", "senderName", "cc", ...GUEST_MAIL_KEYS];
-
-const loadSettings = async () => {
-  const stored = await repo.getSettings();
-  const settings = {
-    siteName: "Hiasen Hof am Thiersee",
-    bookingRecipientEmail: BOOKING_RECIPIENT_EMAIL,
-    bookingPhone: BOOKING_PHONE,
-    senderName: MAIL_FROM_NAME,
-    cc: "",
-  };
-  SETTING_KEYS.forEach((key) => {
-    if (stored[key] !== undefined && stored[key] !== null && String(stored[key]).trim() !== "") {
-      settings[key] = String(stored[key]);
-    }
-  });
-  // Bestätigungsmail: leere Felder = Standardtext
-  Object.assign(settings, guestMailWithDefaults(stored));
-  return settings;
-};
+// fresh: ohne Cache, damit der Admin Änderungen aus der App sofort sieht
+const loadSettings = async ({ fresh = false } = {}) =>
+  resolveSettings(await (fresh ? repo.getSettingsFresh() : repo.getSettings()));
 
 const loadPrices = async () => {
   const prices = await repo.listPrices();
@@ -563,8 +544,8 @@ const toTelHref = (phone) => `tel:${String(phone || "").replace(/[^\d+]/g, "")}`
 const applyDynamicData = (html, { prices, settings, lang }) => {
   let out = html.replace(/(<!--prices-->)[\s\S]*?(<!--\/prices-->)/, (_m, open, close) => `${open}${renderPriceRows(prices, lang)}\n      ${close}`);
   // Kontaktdaten aus den Einstellungen (wie updateContactLinks im Browser)
-  const phone = settings.bookingPhone || BOOKING_PHONE;
-  const email = settings.bookingRecipientEmail || BOOKING_RECIPIENT_EMAIL;
+  const phone = settings.bookingPhone || DEFAULT_SETTINGS.bookingPhone;
+  const email = settings.bookingRecipientEmail || DEFAULT_SETTINGS.bookingRecipientEmail;
   out = out.replace(/<a\b([^>]*?)href="tel:[^"]*"([^>]*)>[\s\S]*?<\/a>/g, (_m, before, after) =>
     `<a${before}href="${escapeHtml(toTelHref(phone))}"${after}>${escapeHtml(phone)}</a>`);
   out = out.replace(/<a\b([^>]*?)href="mailto:[^"]*"([^>]*)>([\s\S]*?)<\/a>/g, (_m, before, after, text) =>
@@ -1216,7 +1197,7 @@ app.patch("/api/admin/account/password", requireAuth, async (req, res) => {
 
 app.get("/api/admin/bootstrap", requireAuth, asyncRoute(async (req, res) => {
   const [settings, prices, pitches, inquiries, users, keys] = await Promise.all([
-    loadSettings(),
+    loadSettings({ fresh: true }),
     loadPrices(),
     loadPitches(),
     repo.listInquiries(),
@@ -1232,19 +1213,19 @@ app.get("/api/admin/bootstrap", requireAuth, asyncRoute(async (req, res) => {
     contactRequests: inquiries.filter((entry) => entry.type === "contact").map(toClientInquiry),
     users,
     vapidPublicKey: keys ? keys.publicKey : "",
+  });
+}));
+
+app.get("/api/admin/settings", requireAuth, asyncRoute(async (_req, res) => {
+  res.json({
+    settings: await loadSettings({ fresh: true }),
     guestMailDefaults: GUEST_MAIL_DEFAULTS,
     guestMailPlaceholders: GUEST_MAIL_PLACEHOLDERS,
   });
 }));
 
 app.put("/api/admin/settings", requireAuth, asyncRoute(async (req, res) => {
-  const incoming = req.body || {};
-  const updates = {};
-  SETTING_KEYS.forEach((key) => {
-    if (incoming[key] !== undefined && incoming[key] !== null) {
-      updates[key] = String(incoming[key]).trim().slice(0, 5000);
-    }
-  });
+  const updates = pickSettings(req.body);
   if (Object.keys(updates).length > 0) {
     await repo.updateSettings(updates);
   }
@@ -1665,6 +1646,11 @@ app.get("/styles.css", (_req, res) => {
 app.get("/price-editor.js", (_req, res) => {
   res.type("application/javascript");
   res.sendFile(path.join(ROOT_DIR, "lib", "price-editor.js"));
+});
+
+app.get("/settings-editor.js", (_req, res) => {
+  res.type("application/javascript");
+  res.sendFile(path.join(ROOT_DIR, "lib", "settings-editor.js"));
 });
 
 app.get("/pricing.js", (_req, res) => {
